@@ -1,6 +1,6 @@
 # Validation status
 
-State on 2026-12-14. Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0.
+State on 2026-12-15. Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0.
 
 **In short: the firmware and the driver have worked together on one SD8 with one LV1 version. The Manager has never
 programmed a real SD8. This is not a validated release.**
@@ -49,7 +49,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 |---|---|---|
 | Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1 with the earlier front-panel picture |
 | Gain, 48 V and clock from LV1 | **Hardware** | |
-| Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` |
+| Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` on Windows 11, with the public build |
 | Panel drawing and touch logic | **Software** | `render_panel.exe`; no real touch screen |
 | Panel meters with a real SD8 | **Pending** | no record |
 | **Public rebuild with the original drawing** | **Pending in LV1** | same code; not loaded by LV1 yet |
@@ -59,16 +59,24 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
-| Complete operations, errors, rollback | **Simulated** | 100 tests on macOS, 99 on Windows |
+| Complete operations, errors, rollback | **Simulated** | 103 tests on macOS with the release files; 102 and one skipped on Windows |
 | USB data identical to that of the development tool used on the real SD8 | **Software** | byte for byte |
 | Recognition of the official 3.1 file, refusal of 3.0 | **Software** | |
-| Packaged Windows program | **Software** | standard account, path with spaces and accents, no network connection seen; on the development computer |
+| Packaged Windows program | **Software** | self-test of the public build, alone in a path with spaces and accents, on the development computer. The absence of network connections was checked on an earlier build |
 | Packaged macOS application | **Software** | self-test, macOS 15.5, Apple silicon |
 | Detection of a real LV1, refusal while it runs | **Software** | read-only |
 | Driver installation, repair and removal | **Software** | in a substitute folder, not in the live LV1 folder |
 | **Any real SD8** | **Pending** | |
 | Clean Windows 10 and 11, display scaling | **Pending** | |
 | Windows signature, macOS notarization | **Pending** | no certificate |
+
+## Build from the public sources
+
+| Item | Status | Detail |
+|---|---|---|
+| FPGA image rebuilt with ISE 14.7 | **Software** | configuration data identical to firmware 1.1.1, the version that runs on the SD8; timing met |
+| Complete test suite from an independent clone | **Software** | macOS |
+| LV1 module rebuilt twice | **Software** | identical files |
 
 ## Programming method
 
