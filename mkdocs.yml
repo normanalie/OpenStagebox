@@ -1,0 +1,33 @@
+site_name: OpenStagebox
+docs_dir: docs
+strict: true
+theme: readthedocs
+nav:
+  - Home: index.md
+  - User guide:
+      - Supported devices: user/supported-devices.md
+      - Installation: user/installation.md
+      - Troubleshooting: user/troubleshooting.md
+      - Known limitations: user/known-limitations.md
+      - Factory restoration: recovery/factory-restoration.md
+  - Developers:
+      - Validation status: developer/validation-status.md
+      - Hardware checklist: developer/hardware-checklist.md
+      - Firmware architecture: developer/firmware-architecture.md
+      - Firmware build and test: developer/firmware-build-and-test.md
+      - Release process: developer/release-process.md
+      - Adding a stagebox: developer/adding-a-stagebox.md
+  - SD8 hardware:
+      - Overview: hardware/behringer/sd8/index.md
+      - FPGA pinout: hardware/behringer/sd8/fpga-pinout.md
+      - Converters and preamps: hardware/behringer/sd8/audio-converters-and-preamps.md
+      - Clocking: hardware/behringer/sd8/clocking.md
+      - Flash memory: hardware/behringer/sd8/flash-memory.md
+  - SoundGrid:
+      - Protocol: protocols/soundgrid/index.md
+      - Device identity: protocols/soundgrid/device-identity.md
+      - SD8 tunnel: protocols/soundgrid/sd8-tunnel.md
+  - Waves LV1:
+      - Integration: integrations/waves-lv1/index.md
+      - Driver development: integrations/waves-lv1/driver-development.md
+      - Bundle format: integrations/waves-lv1/bundle-format.md

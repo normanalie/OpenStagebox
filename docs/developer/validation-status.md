@@ -1,0 +1,90 @@
+# Validation status
+
+State on 2026-12-14. Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0.
+
+**In short: the firmware and the driver have worked together on one SD8 with one LV1 version. The Manager has never
+programmed a real SD8. This is not a validated release.**
+
+| Mark | Meaning |
+|---|---|
+| **Hardware** | observed on the real SD8 |
+| **Software** | automated or manual test of the real code, without the stagebox |
+| **Simulated** | test against a simulated stagebox, network or host |
+| **Pending** | not done |
+
+Test system: one SD8 revision A with the Behringer 3.1 controller firmware, LV1 16.5.267.371 on Windows 11, and one
+commercial SoundGrid stagebox.
+
+## Firmware
+
+| Item | Status | Detail |
+|---|---|---|
+| Start-up, 1.1.1 | **Hardware** | converter clock correct, controller chip satisfied |
+| SD8 identity and MAC address from the Device DNA | **Hardware** | address equal to the calculated one |
+| IOX identity | **Hardware** | 1.1.1 is seen by LV1; audio, gain and 48 V were checked with earlier builds of this identity |
+| Selector on A9-16 | **Simulated** | |
+| Ethernet, port A | **Hardware** | 100 Mb/s full duplex, no error over 300,000 test frames with a test gateware |
+| Audio to and from LV1 | **Hardware** | |
+| Inputs | **Hardware**, partial | 1, 2, 7 and 8 checked one by one; 3 to 6 have no individual record |
+| Outputs | **Hardware**, partial | XLR 1 and 8 checked with a cable; 2 to 7 have no individual record |
+| Gain scale | **Hardware**, partial | +10.1 dB measured for +10 dB on one input; higher steps not measured |
+| 48 V | **Hardware**, partial | about 48 V measured on input 1; other inputs, and the return to 0 V, not measured |
+| Clock master, 44.1 and 48 kHz | **Hardware** | |
+| Clock slave of another device, 44.1 and 48 kHz | **Hardware** | one silent start at 44.1 kHz, not reproduced |
+| Identify LEDs | **Hardware** | |
+| Other LED patterns | **Simulated** | not recorded one by one |
+| 88.2 and 96 kHz | **Hardware** | no audio, by design; LV1 gives no warning |
+| Refusal of an update sent by LV1 | **Software** | reaction of LV1 unknown |
+| Jitter, latency, noise, crosstalk | **Pending** | |
+| Continuous operation for hours | **Pending** | |
+| Second SD8, several on one network | **Pending** | |
+
+Automated firmware tests (`make test`) run the control plane against the WavesProtocol reference, the tunnel against the
+driver's simulated SD8, the clock loop, the mode selection, and simulations of the FPGA blocks and of the complete
+system. See [firmware build and test](firmware-build-and-test.md).
+
+## LV1 driver
+
+| Item | Status | Detail |
+|---|---|---|
+| Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1 with the earlier front-panel picture |
+| Gain, 48 V and clock from LV1 | **Hardware** | |
+| Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` |
+| Panel drawing and touch logic | **Software** | `render_panel.exe`; no real touch screen |
+| Panel meters with a real SD8 | **Pending** | no record |
+| **Public rebuild with the original drawing** | **Pending in LV1** | same code; not loaded by LV1 yet |
+| Other LV1 versions, Windows 10 | **Pending** | |
+
+## OpenStagebox Manager
+
+| Item | Status | Detail |
+|---|---|---|
+| Complete operations, errors, rollback | **Simulated** | 100 tests on macOS, 99 on Windows |
+| USB data identical to that of the development tool used on the real SD8 | **Software** | byte for byte |
+| Recognition of the official 3.1 file, refusal of 3.0 | **Software** | |
+| Packaged Windows program | **Software** | standard account, path with spaces and accents, no network connection seen; on the development computer |
+| Packaged macOS application | **Software** | self-test, macOS 15.5, Apple silicon |
+| Detection of a real LV1, refusal while it runs | **Software** | read-only |
+| Driver installation, repair and removal | **Software** | in a substitute folder, not in the live LV1 folder |
+| **Any real SD8** | **Pending** | |
+| Clean Windows 10 and 11, display scaling | **Pending** | |
+| Windows signature, macOS notarization | **Pending** | no certificate |
+
+## Programming method
+
+| Item | Status | Detail |
+|---|---|---|
+| OpenStagebox firmware written over USB with the development tool | **Hardware** | from macOS, up to 290 pages, the limit accepted by the Manager |
+| Official audio/network part written back | **Hardware** | several times |
+| Official controller part written | **Hardware** | once |
+| Replacement of an image that did not start | **Hardware** | several times |
+| Any USB programming from Windows | **Pending** | first thing to check |
+| Programming interrupted on purpose | **Simulated** | |
+
+## Before calling a release validated
+
+1. Complete the [hardware checklist](hardware-checklist.md), sections A and B first.
+2. Test on a second SD8.
+3. Sign the Windows program, or document its checksum.
+
+Record results with the exact build. A result obtained with one file does not validate a rebuilt one.

@@ -1,0 +1,10 @@
+# Pont de lecture de la flash IC8 (rtl/pont_flash/pont_flash.v). Billes : docs/hardware/behringer/sd8/fpga-pinout.md.
+# Pull-up faibles sur le bus de la flash : il reste défini quand le pont ne pilote pas (le MCU,
+# en échec de configuration, a aussi ses pull-up sur PA0, PA5, PA6, PA7).
+NET "clk16"    LOC = T8  | IOSTANDARD = LVCMOS33;
+NET "clk16"    TNM_NET = "clk16";
+TIMESPEC "TS_clk16" = PERIOD "clk16" 62.5 ns HIGH 50%;
+NET "spi_clk"  LOC = R14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW | PULLUP;
+NET "spi_mosi" LOC = P10 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW | PULLUP;
+NET "spi_miso" LOC = T14 | IOSTANDARD = LVCMOS33 | PULLUP;
+NET "cso_b"    LOC = T2  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW | PULLUP;

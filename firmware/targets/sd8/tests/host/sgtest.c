@@ -1,0 +1,69 @@
+/* Banc hôte du plan de contrôle : lit des commandes sur l'entrée standard, écrit ce que sg.c émet.
+ *
+ *   sgtest [D|IOX|SD8 [adresse MAC en hexadécimal]]       (IOX et 02:53:44:38:00:01 par défaut)
+ *
+ *   H <st> <ms> <trame en hexadécimal>   une trame reçue
+ *   T <st> <ms>                          un appel périodique
+ *
+ * Pour chaque commande : une ligne « F <hex> » par trame émise, « R <fréquence> » à chaque
+ * changement de fréquence, puis une ligne « . ». La console du firmware va sur la sortie
+ * d'erreur si SGTEST_CONSOLE est défini. SGTEST_METERS : crêtes de référence (celles de sim_tunnel,
+ * drivers/waves-lv1/tests/host_harness.c) au lieu de zéro ; SGTEST_DNA : Device DNA en hexadécimal.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sg.h"
+#include "identity.h"
+
+static int show_console;
+static sg_t dev;
+
+void con_putc(char c) { if (show_console) fputc(c, stderr); }
+void sg_set_rate(uint32_t rate) { printf("R %u\n", rate); }
+void sg_clock_trim(int32_t trim) { (void)trim; }
+void sg_audio_reg(unsigned n, uint32_t v) { (void)n; (void)v; }
+static uint32_t now_st_host;
+uint32_t sg_now(void) { return now_st_host; }   /* instant d'arrivée : le firmware rend t2 + 1, comme fake_d */
+static int ref_meters;
+uint32_t sg_meter(unsigned ch) { return ref_meters ? (uint32_t)(8388608.0 * pow(10.0, (-6.0 * (ch + 1)) / 20.0)) : 0; }
+void sg_preamp_changed(void) { }
+static unsigned long long dna;
+void sg_dna(uint8_t out[8]) { for (int i = 0; i < 8; i++) out[i] = (uint8_t)(dna >> (8 * i)); }
+unsigned sg_board_ok(void) { return 1; }
+void sg_send(const uint8_t *f, unsigned len)
+{
+    putchar('F'); putchar(' ');
+    for (unsigned i = 0; i < len; i++) printf("%02x", f[i]);
+    putchar('\n');
+}
+
+int main(int argc, char **argv)
+{
+    uint8_t mac[6] = { 0x02, 0x53, 0x44, 0x38, 0x00, 0x01 };
+    const struct sg_identity *id = &sg_id_iox;
+    static char line[8192];
+    static uint8_t frame[2048];
+    show_console = getenv("SGTEST_CONSOLE") != NULL;
+    ref_meters = getenv("SGTEST_METERS") != NULL;
+    if (getenv("SGTEST_DNA")) dna = strtoull(getenv("SGTEST_DNA"), 0, 16);
+    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "SD8") ? &sg_id_sd8 : &sg_id_iox;
+    if (argc > 1 && !strcmp(argv[1], "D")) memcpy(mac, "\x00\x1c\xd1\xfd\x00\x01", 6);
+    if (argc > 2) for (int i = 0; i < 6; i++) { unsigned b; sscanf(argv[2] + 2 * i, "%2x", &b); mac[i] = (uint8_t)b; }
+    sg_init(&dev, mac, id);
+    while (fgets(line, sizeof line, stdin)) {
+        unsigned st, ms; int pos = 0;
+        if (sscanf(line + 1, "%u %u %n", &st, &ms, &pos) < 2) return 2;
+        if (line[0] == 'H') {
+            const char *h = line + 1 + pos; unsigned n = 0, byte;
+            while (n < sizeof frame && sscanf(h, "%2x", &byte) == 1) { frame[n++] = (uint8_t)byte; h += 2; }
+            now_st_host = st;
+            sg_handle(&dev, frame, n, st, ms);
+        } else if (line[0] == 'T') {
+            sg_tick(&dev, st, ms);
+        } else return 2;
+        puts(".");
+    }
+    return 0;
+}

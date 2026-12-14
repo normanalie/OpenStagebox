@@ -1,0 +1,994 @@
+/* Plan de contrôle SoundGrid. Voir sg.h. Les numéros de paragraphe (§) renvoient à
+ * third_party/WavesProtocol/FPGA_control_spec.md. Tous les champs sont petit-boutistes. */
+#include "sg.h"
+#include "identity.h"
+#include "util.h"
+
+enum { OK = 0, E_BUSY = 0x14, E_NOT_OWNER = 0x16, E_CLAIMED = 0x17, E_SAME_CONFIG = 0x25, E_REFUSED = 0x27 };
+enum { S_DEV = 0, S_STREAM = 1, S_CLOCK = 2, S_FW = 4, S_IOC = 6, S_SYNC = 9, S_DISC = 10, S_16 = 16 };
+
+#define SYNC_EXCHANGES     10
+#define SYNC_INTERVAL_MS   100
+#define BEACON_INTERVAL_MS 100
+#define ACTIVATE_LEAD      11264     /* échantillons à 48 kHz */
+#define CLOCK_SWITCH_LEAD  11264
+#define SLAVE_START_LEAD   10240
+#define ROUTED_RX_FLAGS    0x0380
+#define HDR                22        /* en-tête SoundGrid commun */
+
+static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+
+/* Fréquences annoncées par stream.get_caps : 4 (44,1, 48, 88,2 et 96 kHz) ou 2 (44,1 et 48 kHz
+ * seulement : défaut de fw/Makefile depuis le 2026-12-14, LV1 montrait le SD8 en vert à 88,2 et
+ * 96 kHz sans audio). La valeur par défaut ici (4) ne sert qu'aux essais sur l'hôte. L'horloge et le
+ * contrôle suivent toujours les quatre ; l'audio est coupé au-delà de 50 kHz. */
+#ifndef SG_RATES
+#define SG_RATES 4
+#endif
+#if SG_RATES != 2 && SG_RATES != 4
+#error "SG_RATES vaut 2 ou 4"
+#endif
+
+/* ------------------------------------------------------------------ identités (identity.h) */
+
+#define SERVICES_IOX { 0, 1, 2, 4, 6, 9, 10, 16 }
+
+/* SD8 : vendeur 11 (Music Tribe), appareil 216 ; version annoncée 1.1.1, égale à
+ * VERSION_FIRMWARE de drivers/waves-lv1/bundle/make_bundle.py (le module livre le .wfi de cette version). */
+const struct sg_identity sg_id_sd8 = {
+    .name = "SD8 ", .name_len = 4, .nservices = 8, .services = SERVICES_IOX,
+    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 1, 1, 1, 0 },
+    .words = { 0, 26, 11, 216, 0xabcd, 2, 11, 216, 1 },
+    .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
+    .inputs = 8, .outputs = 8, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },
+    .prop_id = 0, .prop_value = 0, .prop_default = 0, .prop_echo = 0, .prop_gateway = 1,
+    .tunnel = TUN_SD8, .mac_mode = 0x38,
+};
+
+/* IOX : valeurs déduites du module et du firmware IOX (version 1.17.26) et de l'IOC. Sortie IOX
+ * rendue par chaque DAC : LV1 numérote les sorties 0 à 5 (lignes), puis 8 et 9 (casque 1 G/D),
+ * 10 et 11 (casque 2) ; 6 et 7 ne sont jamais utilisés (relevé du 2026-12-14). XLR 7 et 8 =
+ * casque 1. */
+const struct sg_identity sg_id_iox = {
+    .name = "IOX ", .name_len = 4, .nservices = 8, .services = SERVICES_IOX,
+    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 17, 26, 26, 0 },
+    .words = { 0, 26, 2, 8, 0xabcd, 2, 2, 8, 1 },
+    .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
+    .inputs = 12, .outputs = 10, .dac_out = { 0, 1, 2, 3, 4, 5, 8, 9 },
+    .prop_id = 0x0a, .prop_value = 2, .prop_default = 1, .prop_echo = 1, .prop_gateway = 1,
+    .tunnel = TUN_IOX, .mac_mode = 0x49,
+};
+
+/* DiGiGrid D (WavesProtocol) : étalon des tests. */
+const struct sg_identity sg_id_d = {
+    .name = "DigiGridD", .name_len = 9, .nservices = 7, .services = { 0, 1, 2, 4, 9, 10, 16 },
+    .fw_a = { 1, 13, 8, 1 }, .fw_b = { 17, 15, 16, 0 },
+    .words = { 0, 1, 2, 13, 0xabcd, 2, 2, 13, 0 },
+    .build = "Oct 30 2021, 22:04:56", .pad4 = 0,
+    .inputs = 4, .outputs = 4, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },
+    .prop_id = 0x20, .prop_value = 1, .prop_default = 0, .prop_echo = 0, .prop_gateway = 0,
+    .tunnel = TUN_NONE, .mac_mode = 0,
+};
+
+/* Tampon de la trame en cours de construction. */
+static uint8_t out[SG_MAXFRAME + 8];
+#define OUT_END (out + SG_MAXFRAME)
+
+static int32_t s32(uint32_t x) { return (int32_t)x; }
+
+/* ------------------------------------------------------------------ trames sortantes */
+
+/* En-tête Ethernet ; rend l'adresse de la charge utile SoundGrid. */
+static uint8_t *eth(const sg_t *s, const uint8_t *dst, int vlan)
+{
+    uint8_t *p = out;
+    memcpy(p, dst, 6); memcpy(p + 6, s->mac, 6); p += 12;
+    if (vlan) { p[0] = 0x81; p[1] = 0x00; p[2] = 0xe0; p[3] = 0x00; p += 4; }   /* priorité 7, VLAN 0 */
+    p[0] = 0x89; p[1] = 0x08;
+    return p + 2;
+}
+
+static void emit(sg_t *s, const uint8_t *end)
+{
+    s->n_tx++;
+    sg_send(out, (unsigned)(end - out));
+}
+
+/* En-tête d'une trame dont nous avons l'initiative (§3.4) ; rend l'adresse du corps. */
+static uint8_t *own_hdr(uint8_t *p, unsigned ctx, unsigned svc_minor, unsigned port, unsigned op, unsigned mc)
+{
+    memset(p, 0, HDR);
+    p[0] = 0x01; p[1] = 0x05;
+    put16(p + 2, ctx);
+    p[4] = 0x01; p[5] = (uint8_t)svc_minor;
+    put16(p + 6, port); put16(p + 8, port);
+    p[10] = (uint8_t)op; p[11] = (uint8_t)mc;
+    return p + HDR;
+}
+
+/* Début d'une réponse à la requête `req` (§3.3) ; rend l'adresse du corps. */
+static uint8_t *reply(const sg_t *s, const uint8_t *src, const uint8_t *req)
+{
+    uint8_t *p = eth(s, src, 0);
+    memcpy(p, req, HDR);
+    p[6] = req[8]; p[7] = req[9]; p[8] = req[6]; p[9] = req[7];
+    p[11] = req[11] | 0x80;
+    p[12] = p[13] = 0;
+    return p + HDR;
+}
+
+static void reply_status(sg_t *s, const uint8_t *src, const uint8_t *req, uint32_t code)
+{
+    uint8_t *b = reply(s, src, req);
+    put32(b, code);
+    emit(s, b + 4);
+}
+
+/* ------------------------------------------------------------------ horloge */
+
+static uint32_t master_st(const sg_t *s, uint32_t st) { return s->has_mref ? st + s->moff : st; }
+static int locked(const sg_t *s) { return s->has_master && (s->synced || s->is_master); }
+/* Le compteur que nous rapportons : celui du maître une fois verrouillés, le nôtre avant. */
+static uint32_t now_st(const sg_t *s, uint32_t st) { return locked(s) ? master_st(s, st) : st; }
+
+int sg_clock_state(const sg_t *s)
+{
+    if (!s->has_master) return 0;
+    return locked(s) ? 1 : 2;
+}
+
+/* Durée restante jusqu'à une échéance, convertie d'une fréquence à l'autre : les échéances sont
+ * tenues en échantillons locaux mais valent un instant, qui ne bouge pas quand la fréquence change. */
+static uint32_t rescale(uint32_t at, uint32_t st, uint32_t from, uint32_t to)
+{
+    int32_t left = s32(at - st);                         /* quelques dixièmes de seconde au plus */
+    if (left > 1000000) left = 1000000;
+    if (left < -1000000) left = -1000000;
+    return st + (uint32_t)(left * (int32_t)(to / 100) / (int32_t)(from / 100));
+}
+
+static void set_rate(sg_t *s, uint32_t rate, uint32_t st)
+{
+    if (rate && rate != s->rate) {
+        if (s->has_pending) s->pending_at = rescale(s->pending_at, st, s->rate, rate);
+        if (s->has_switch) s->switch_at = rescale(s->switch_at, st, s->rate, rate);
+        s->rate = rate;
+        sg_set_rate(rate);
+        servo_reset(&s->servo); sg_clock_trim(0);
+        con_puts("horloge : "); con_hex(rate, 5); con_puts(" Hz\n");
+    }
+}
+
+static void clock_sync(sg_t *s, uint32_t st, uint32_t m_st)
+{
+    s->moff = m_st - st;
+    s->has_mref = 1;
+}
+
+static uint32_t align512(uint32_t x) { return (x + 511) & ~511u; }
+static uint32_t lead(const sg_t *s, uint32_t samples48k) { return samples48k * (s->rate / 100) / 480; }
+
+static struct sg_start *find_start(sg_t *s, uint32_t token)
+{
+    for (unsigned i = 0; i < 4; i++)
+        if (s->starts[i].used && s->starts[i].token == token) return &s->starts[i];
+    return 0;
+}
+
+/* Fait démarrer la configuration en attente quand son heure est passée (§7.4) ; rend le jeton en cours. */
+static uint32_t running_token(sg_t *s, uint32_t st)
+{
+    if (s->has_pending && s32(st - s->pending_at) >= 0) {
+        s->running = s->pending_token;
+        s->has_pending = 0;
+        con_puts("config "); con_hex(s->running, 8); con_puts(" en cours\n");
+    }
+    /* Esclave : notre configuration démarre quand la balise du maître porte son jeton. */
+    if (s->token != s->running && s->has_net && s->net_token == s->token && !s->has_pending && locked(s)) {
+        struct sg_start *e = find_start(s, s->token);
+        uint32_t cur = now_st(s, st);
+        if (!e || cur - e->at < 0x80000000u) {
+            s->running = s->token;
+            s->activation_token = s->token;
+            s->activation_at = e ? e->at : cur;
+            con_puts("config "); con_hex(s->running, 8); con_puts(" en cours (balise)\n");
+        }
+    }
+    return s->running;
+}
+
+static void start_sync(sg_t *s, uint32_t ms)
+{
+    s->sync_left = SYNC_EXCHANGES;
+    s->sync_next_ms = ms;
+    s->synced = 0;
+    s->lock_reported = 0;
+    s->has_bcorr = 0; s->best_rtt = 0x7fffffff;
+}
+
+static void stand_down(sg_t *s)
+{
+    if (s->is_master) {
+        con_puts("horloge : plus maître\n");
+        s->is_master = 0; s->has_switch = 0;
+        s->trans_state = 0; s->trans_value = 1;
+    }
+}
+
+static void follow(sg_t *s, const uint8_t *m, unsigned cls, unsigned prio, uint32_t rate, uint32_t st, uint32_t ms)
+{
+    int is_new = !s->has_master || memcmp(m, s->master, 6) != 0;
+    int rate_change = rate && rate != s->rate;
+    if (is_new) { s->heard = 0; s->has_mref = 0; servo_reset(&s->servo); sg_clock_trim(0); }       /* attendre les balises du nouveau maître */
+    memcpy(s->master, m, 6); s->m_class = (uint8_t)cls; s->m_prio = (uint8_t)prio; s->has_master = 1;
+    set_rate(s, rate, st);
+    if (is_new || rate_change) {
+        con_puts("horloge : esclave de "); con_mac(m); con_putc('\n');
+        start_sync(s, ms);
+    }
+}
+
+static void become_master(sg_t *s, unsigned cls, unsigned prio, uint32_t rate, uint32_t st, uint32_t ms)
+{
+    if (!s->is_master) {
+        /* Garder la base de temps suivie jusque-là ; sinon la nôtre. */
+        if (!s->has_mref) { s->moff = 0; s->has_mref = 1; }
+        con_puts("horloge : nous sommes MAITRE\n");
+        s->is_master = 1; s->has_switch = 0;
+        s->sync_left = 0; s->synced = 1;
+        servo_reset(&s->servo); sg_clock_trim(0);          /* notre quartz devient la référence */
+        s->trans_state = 0; s->trans_value = 1;
+        s->next_beacon_ms = ms;
+    }
+    memcpy(s->master, s->mac, 6); s->m_class = (uint8_t)cls; s->m_prio = (uint8_t)prio; s->has_master = 1;
+    set_rate(s, rate, st);
+}
+
+static void schedule_switch(sg_t *s, uint32_t st)
+{
+    uint32_t cur = now_st(s, st);
+    uint32_t at = align512(cur + lead(s, CLOCK_SWITCH_LEAD));
+    s->has_switch = 1; s->switch_at = st + (at - cur);
+    s->trans_state = 2; s->trans_value = at;
+}
+
+/* sync.03 du maître : status, t1 (le nôtre), t2 et t3 (réception et émission chez lui) (§6.3). */
+static void sync_reply(sg_t *s, const uint8_t *b, uint32_t st)
+{
+    uint32_t status = get32(b), t1 = get32(b + 4), t2 = get32(b + 12), t3 = get32(b + 20);
+    if (status || (!s->sync_left && !s->synced) || s->is_master) return;
+    if (!s->has_t1 || t1 != s->sync_t1) return;          /* pas la réponse attendue, ou un doublon */
+    s->has_t1 = 0;
+    int32_t rtt = s32(st - t1) - s32(t3 - t2);
+    uint32_t moff = t3 + (uint32_t)(rtt >> 1) - st;
+    /* Correction à ajouter à l'écart des balises : celles-ci ne tiennent compte ni du temps de
+     * trajet ni du retard d'émission du maître (appareil du commerce : environ 3 ms, relevé du 2026-12-14). On
+     * garde l'échange au plus court aller-retour ; ensuite, une moyenne lente. */
+    if (s->bwn) {
+        int32_t c = s32(moff - s->bfilt);
+        if (!s->has_bcorr || rtt < s->best_rtt) { s->bcorr = c; s->has_bcorr = 1; }
+        else if (rtt <= s->best_rtt + 4) s->bcorr += (c - s->bcorr) / 8;
+        if (rtt < s->best_rtt) s->best_rtt = rtt;
+    }
+    if (s->synced) { if (s->has_bcorr) s->moff = s->bfilt + (uint32_t)s->bcorr; return; }
+    clock_sync(s, st, t3 + (uint32_t)(rtt >> 1));
+    if (--s->sync_left == 0) {
+        s->synced = 1;
+        con_puts("horloge VERROUILLEE, aller-retour "); con_hex((uint32_t)rtt, 8); con_putc('\n');
+    }
+}
+
+/* ------------------------------------------------------------------ propriétés */
+
+static struct sg_prop *prop_find(sg_t *s, uint32_t id)
+{
+    for (unsigned i = 0; i < SG_NPROPS; i++)
+        if (s->props[i].used && s->props[i].id == id) return &s->props[i];
+    return 0;
+}
+
+static void prop_store(sg_t *s, uint32_t id, const uint8_t *data, unsigned len)
+{
+    struct sg_prop *e = prop_find(s, id);
+    if (!e) { e = &s->props[s->props_i]; s->props_i = (uint8_t)((s->props_i + 1) % SG_NPROPS); }
+    if (len > SG_PROPLEN) len = SG_PROPLEN;
+    e->used = 1; e->id = id; e->len = (uint8_t)len;
+    memcpy(e->data, data, len);
+}
+
+/* ------------------------------------------------------------------ configuration (set_config) */
+
+/* Parcours des entrées du set_config conservé. Rend 0 quand il n'y en a plus ou s'il est mal formé. */
+struct cfg_it { const uint8_t *b; unsigned len, off, ntx, nrx, i; };
+
+static void cfg_begin(const sg_t *s, struct cfg_it *it)
+{
+    it->b = s->cfg; it->len = s->cfg_len; it->off = 44; it->i = 0;
+    it->ntx = it->len >= 44 ? get16(s->cfg + 40) : 0;
+    it->nrx = it->len >= 44 ? get16(s->cfg + 42) : 0;
+}
+/* Entrée TX suivante : `e` pointe sur ses 20 octets fixes, suivis de n canaux u16. */
+static int cfg_next_tx(struct cfg_it *it, const uint8_t **e, unsigned *n)
+{
+    if (it->i >= it->ntx || it->off + 20 > it->len) return 0;
+    *e = it->b + it->off; *n = get16(*e + 18);
+    unsigned size = (20 + 2 * *n + 3) & ~3u;
+    if (it->off + 20 + 2 * *n > it->len) return 0;
+    it->off += size; it->i++;
+    return 1;
+}
+/* Entrée RX suivante (après toutes les TX) : 16 octets fixes puis n couples u16. */
+static int cfg_next_rx(struct cfg_it *it, const uint8_t **e, unsigned *n)
+{
+    if (it->i < it->ntx || it->i >= it->ntx + it->nrx || it->off + 16 > it->len) return 0;
+    *e = it->b + it->off; *n = get16(*e + 14);
+    if (it->off + 16 + 4 * *n > it->len) return 0;
+    it->off += 16 + 4 * *n; it->i++;
+    return 1;
+}
+static void cfg_skip_tx(struct cfg_it *it)
+{
+    const uint8_t *e; unsigned n;
+    while (it->i < it->ntx && cfg_next_tx(it, &e, &n)) ;
+}
+
+/* ------------------------------------------------------------------ requêtes */
+
+static int has_service(const sg_t *s, unsigned svc)
+{
+    for (unsigned i = 0; i < s->id->nservices; i++) if (s->id->services[i] == svc) return 1;
+    return 0;
+}
+
+static int owner_only(unsigned svc, unsigned op)
+{
+    return (svc == S_DEV && op == 0x08) ||
+           (svc == S_STREAM && (op == 0x14 || op == 0x17 || op == 0x18 || op == 0x1c || op == 0x1e)) ||
+           (svc == S_CLOCK && (op == 0x11 || op == 0x12 || op == 0x20));
+}
+
+static const uint8_t CAPS[] = {       /* stream.get_caps du DiGiGrid D ; les comptes d'E/S sont remplacés */
+    0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00, 0x04,0x00, 0x04,0x00, 0x08,0x00, 0x20,0x00, 0x08,0x00, 0x20,0x00,
+    0x10,0x00, 0xf0,0x01, 0x02,0x00,0x00,0x00, 0x40,0x00, 0xb0,0x04, 0x00,0x00, 0x04,0x00 };
+static const uint32_t RATES[] = { 44100, 48000, 88200, 96000 };
+
+static uint8_t *body_caps(const sg_t *s, uint8_t *b)
+{
+    unsigned in = s->id->inputs, outs = s->id->outputs;
+    memcpy(b, CAPS, sizeof CAPS);
+    put16(b + 8, in); put16(b + 10, outs);
+    put16(b + sizeof CAPS - 2, SG_RATES);                /* rate_count, dernier u16 de CAPS */
+    b += sizeof CAPS;
+    for (unsigned i = 0; i < SG_RATES; i++, b += 16) {
+        put32(b, 1); put32(b + 4, RATES[i]);
+        put16(b + 8, 0); put16(b + 10, in); put16(b + 12, 0); put16(b + 14, outs);
+    }
+    return b;
+}
+
+static uint8_t *body_firmware(const sg_t *s, uint8_t *b)
+{
+    const struct sg_identity *id = s->id;
+    unsigned n = (unsigned)strlen(id->build) + 1;        /* zéro final compris */
+    uint8_t *start = b;
+    put32(b, OK); memcpy(b + 4, id->fw_a, 4); memcpy(b + 8, id->fw_b, 4); b += 12;
+    for (unsigned i = 0; i < 9; i++, b += 2) put16(b, id->words[i]);
+    *b++ = 0; *b++ = (uint8_t)n;
+    memcpy(b, id->build, n); b += n;
+    if (id->pad4) while ((b - start) & 3) *b++ = 0;
+    return b;
+}
+
+static uint8_t *body_services(const sg_t *s, uint8_t *b)
+{
+    uint8_t *start = b;
+    put32(b, OK); put32(b + 4, s->id->nservices); b += 8;
+    for (unsigned i = 0; i < s->id->nservices; i++, b += 2) put16(b, s->id->services[i]);
+    while ((b - start) & 3) *b++ = 0;
+    return b;
+}
+
+static uint8_t *body_clock_status(sg_t *s, uint8_t *b, uint32_t st)
+{
+    uint32_t state, fa = 0, fc = 0, event = 0;
+    const uint8_t *mid = s->master;
+    static const uint8_t none[6] = { 0 };
+    unsigned cls = s->m_class, prio = s->m_prio;
+    if (s->is_master) { state = 1; mid = s->mac; event = s->trans_state; }
+    else if (!s->has_master) { state = 0; mid = none; cls = ID_OWN_CLASS; prio = ID_OWN_PRIO; }
+    else if (locked(s)) { state = 1; fa = s->lock_reported ? 0 : 2; s->lock_reported = 1; }
+    else { state = 2; fa = 2; fc = s->sync_left; }
+    put32(b, OK); put32(b + 4, s->rate); put32(b + 8, state); put32(b + 12, fa);
+    put32(b + 16, 0); put32(b + 20, fc); put32(b + 24, 0);
+    memcpy(b + 28, mid, 6); b[34] = (uint8_t)cls; b[35] = (uint8_t)prio;
+    put32(b + 36, now_st(s, st)); put16(b + 40, 0); b[42] = (uint8_t)cls; b[43] = (uint8_t)prio;
+    put32(b + 44, event); put32(b + 48, 0);
+    return b + 52;
+}
+
+/* ------------------------------------------------------------------ préamplis */
+
+/* Pas mémorisés moins 1 (la RAM démarre à zéro) : 0 ici = pas 1 = 0 dB ; 48 V coupé. */
+static uint8_t pre_stepm1[SG_NPRE];
+static uint8_t pre_phantom;
+#define PRE_STEP(i) ((uint8_t)(pre_stepm1[i] + 1u) % 32u)
+
+/* Pas de gain du MCU : n = 0..19 pour -2,5 + 2,5 n dB (relais 10 à 40, +5, -2,5). LV1 code
+ * 0 à 59,5 dB en 40 + 2 dB ; au-delà de 45 dB le pas reste à 19. */
+unsigned sg_gain_step(unsigned d1)
+{
+    int half = (int)d1 - 40;                              /* demi-dB */
+    int n = (half + 5 + 2) / 5;                           /* arrondi de (dB + 2,5) / 2,5 */
+    return n < 0 ? 0 : n > 19 ? 19 : (unsigned)n;
+}
+
+void sg_preamp_set(unsigned ch, unsigned step, int phantom)
+{
+    if (ch >= SG_NPRE) return;
+    pre_stepm1[ch] = (uint8_t)((step > 19 ? 19 : step) - 1u);
+    if (phantom) pre_phantom |= (uint8_t)(1u << ch); else pre_phantom &= (uint8_t)~(1u << ch);
+}
+
+/* Message auxiliaire AES50 de type 1, tel que l'appli MCU 3.1 l'attend sur le port A : mot 0 =
+ * type 1, longueur 15, contrôle ; mot 1 = identifiant (sans 'A' ni 'G' en tête, qui changent
+ * un état du MCU) ; mots 2 à 14 = un octet par voie, voie 1 en poids faible, bits 6:0 pas de gain,
+ * bit 7 48 V. Le MCU remplace tout son état à chaque message : on envoie toujours les 8 voies. */
+void sg_preamp_msg(uint32_t w[15])
+{
+    uint8_t v[52];
+    memset(v, 0, sizeof v);
+    for (unsigned i = 0; i < SG_NPRE; i++) v[i] = (uint8_t)(PRE_STEP(i) | (pre_phantom >> i & 1) << 7);
+    w[1] = 0x57534720u;                                   /* "WSG " */
+    uint32_t c = (w[1] ^ w[1] >> 16) & 0xffff;
+    for (unsigned i = 0; i < 13; i++) {
+        w[2 + i] = get32(v + 4 * i);
+        c = (c - (w[2 + i] ^ w[2 + i] >> 16)) & 0xffff;
+    }
+    w[0] = 1u | 15u << 8 | (~c & 0xffffu) << 16;
+}
+
+/* Réponse du « micro-contrôleur » de l'IOX à une trame de la passerelle 0x09. Rend 0 si la
+ * trame n'est pas une demande d'informations de carte : elle est alors renvoyée telle quelle, ce
+ * que le module attend de toutes les commandes de réglage (il compare la réponse à sa demande). */
+static unsigned tunnel_iox(const uint8_t *in, unsigned len, uint8_t *out)
+{
+    static const uint8_t info[8] = IOX_CARD_INFO;
+    unsigned sum = 0;
+    if (len == 20 && in[0] == 0x03 && in[1] == 0x45 && in[3] < SG_NPRE) {     /* gain : d0 voie, d1 = 40 + 2 dB */
+        pre_stepm1[in[3]] = (uint8_t)(sg_gain_step(in[5]) - 1u);
+        sg_preamp_changed();
+    }
+    if (len == 20 && in[0] == 0x03 && in[1] == 0x40) {                         /* 48 V : masque, voie 0 = bit 0 */
+        pre_phantom = in[3];
+        sg_preamp_changed();
+    }
+    if (len != 20 || in[0] != 0x03 || in[1] != IOX_CMD_CARD_INFO) return 0;
+    memcpy(out, in, len);                                /* octets de contrôle et argument */
+    for (unsigned i = 0; i < 8; i++) out[3 + 2 * i] = info[i];      /* données : octets de rang impair */
+    for (unsigned i = 1; i < 19; i += 2) sum += out[i];
+    out[19] = (uint8_t)sum;
+    return len;
+}
+
+/* Niveaux : 16 octets à zéro, puis un u32 par voie (crête absolue sur 24 bits depuis la lecture
+ * précédente), entrées 1 à 8 aux indices 0 à 7 ; sorties à l'indice `first_out` + sortie
+ * annoncée de chaque DAC. */
+static void meters(const sg_t *s, uint8_t *d, unsigned first_out)
+{
+    memset(d, 0, METER_LEN);
+    for (unsigned i = 0; i < 8; i++) {
+        put32(d + 16 + 4 * i, sg_meter(i));
+        put32(d + 16 + 4 * (first_out + s->id->dac_out[i]), sg_meter(8 + i));
+    }
+}
+
+/* Bloc d'état des préamplis du tunnel du SD8 : pas de gain des entrées 1 à 8, masque 48 V. */
+static unsigned sd8_state(uint8_t *d)
+{
+    memset(d, 0, 16);
+    for (unsigned i = 0; i < SG_NPRE; i++) d[i] = PRE_STEP(i);
+    d[8] = pre_phantom;
+    return 16;
+}
+
+/* Tunnel du SD8, propriété 0x53 (docs/protocols/soundgrid/sd8-tunnel.md ; référence : sim_tunnel
+ * de drivers/waves-lv1/tests/host_harness.c). `tx` : données de la requête ; la réponse est écrite dans `d`,
+ * sa longueur rendue. */
+static unsigned tunnel_sd8(const sg_t *s, unsigned sub, const uint8_t *tx, unsigned n, uint8_t *d)
+{
+    switch (sub) {
+    case 0x01: put32(d, SD8_TUNNEL_VERSION); return 4;
+    case 0x04: meters(s, d, 8); return METER_LEN;
+    case 0x06: memcpy(d, tx, n); return n;               /* table de repli d'horloge : écho */
+    case 0x10:
+        memset(d, 0, 32);
+        memcpy(d, "SD8", 4);
+        put16(d + 4, SD8_TUNNEL_VERSION);                /* puis révision de carte 0 = rev A */
+        memcpy(d + 8, s->id->fw_b, 4);
+        sg_dna(d + 12);
+        d[20] = SG_NPRE; d[21] = SG_NPRE; d[22] = 0; d[23] = 19;
+        d[24] = 0xff; d[25] = 0xc0;                      /* 48 V sur 1 à 8, Hi-Z sur 7 et 8 */
+        d[26] = (uint8_t)sg_board_ok();
+        return 32;
+    case 0x12:                                           /* paires (voie 0 à 7, pas 0 à 19) */
+        for (unsigned i = 0; i + 1 < n; i += 2)
+            if (tx[i] < SG_NPRE) pre_stepm1[tx[i]] = (uint8_t)((tx[i + 1] > 19 ? 19 : tx[i + 1]) - 1u);
+        if (n >= 2) sg_preamp_changed();
+        return sd8_state(d);
+    case 0x13:                                           /* masque 48 V, bit i = entrée i + 1 */
+        if (n >= 1) { pre_phantom = tx[0]; sg_preamp_changed(); }
+        return sd8_state(d);
+    case 0x11: return sd8_state(d);
+    default:
+        con_puts("tunnel 53 : sous-commande inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
+        return 0;
+    }
+}
+
+static uint8_t *body_property(sg_t *s, uint8_t *b, const uint8_t *q, unsigned qlen)
+{
+    const struct sg_identity *id = s->id;
+    uint32_t pid = get32(q); unsigned len = get16(q + 4), flags = get16(q + 6);
+    const uint8_t *data = 0; unsigned dlen = 0;
+    uint8_t def[4];
+    if (len > qlen - 8) len = qlen - 8;
+    if (id->tunnel == TUN_SD8 && pid == SD8_TUNNEL_PROP) {
+        /* Niveaux lus dix fois par seconde (panneau ouvert) : non journalisés. */
+        if (flags != 0x04) { con_puts("tunnel 53 sous "); con_hex(flags, 2); con_puts(" lg "); con_hex(len, 2); con_putc('\n'); }
+        dlen = tunnel_sd8(s, flags, q + 8, len, b + 12);
+        put32(b, OK); put32(b + 4, pid); put16(b + 8, dlen); put16(b + 10, flags);
+        return b + 12 + dlen;
+    }
+    if (id->tunnel == TUN_IOX && pid == IOX_METER_PROP && flags == IOX_METER_SUB) {
+        /* Niveaux de l'IOX, lus en continu : sorties à partir de la voie 12 (disposition des
+         * sorties supposée, non vérifiée). Non journalisé. */
+        put32(b, OK); put32(b + 4, pid); put16(b + 8, METER_LEN); put16(b + 10, flags);
+        meters(s, b + 12, id->inputs);
+        return b + 12 + METER_LEN;
+    }
+    con_puts("prop "); con_hex(pid, 2); con_puts(" drapeaux "); con_hex(flags, 2); con_puts(" lg "); con_hex(len, 2);
+    for (unsigned i = 0; i < len && i < 20; i++) { con_putc(i ? ' ' : ':'); con_hex(q[8 + i], 2); }
+    con_putc('\n');
+    /* Passerelles (IOX, SD8) : pas de propriétés mémorisées ; chaque identifiant est une
+     * passerelle et le champ « drapeaux » une sous-commande. IOX : une commande avec donnée est
+     * renvoyée telle quelle, une lecture sans donnée rend la version du protocole. Rien n'est
+     * conservé : mémoriser la sous-commande 8 (valeur 1) faisait relire 1 à la place de la
+     * version, et LV1 déclarait alors l'appareil incompatible. SD8 : réponse vide. */
+    struct sg_prop *e = 0;
+    if (!id->prop_gateway) {
+        if (flags & 8) prop_store(s, pid, q + 8, len);
+        e = prop_find(s, pid);
+    }
+    uint8_t tun[SG_PROPLEN];
+    if (id->tunnel == TUN_IOX && pid == IOX_TUNNEL_PROP && len && len <= SG_PROPLEN && tunnel_iox(q + 8, len, tun)) {
+        data = tun; dlen = len;
+    } else if (id->prop_echo && len && (id->prop_gateway || !(flags & 8))) { data = q + 8; dlen = len; }   /* bloc : renvoyé tel quel */
+    else if (e && e->len) { data = e->data; dlen = e->len; }
+    else if (id->prop_default && len == 0) {
+        put32(def, id->prop_value);
+        if (!id->prop_gateway) prop_store(s, pid, def, 4);
+        data = def; dlen = 4;
+    }
+    put32(b, OK); put32(b + 4, pid); put16(b + 8, dlen); put16(b + 10, flags);
+    if (dlen) memcpy(b + 12, data, dlen);                /* avant toute autre écriture dans `out` */
+    return b + 12 + dlen;
+}
+
+static uint8_t *body_set_config(sg_t *s, uint8_t *b, const uint8_t *q, unsigned qlen, uint32_t st)
+{
+    uint32_t version = get32(q), token = get32(q + 4);
+    if (token == s->token) { put32(b, E_SAME_CONFIG); put32(b + 4, version); return b + 8; }
+    s->token = token;
+    s->cfg_len = (uint16_t)(qlen > SG_MAXCFG ? SG_MAXCFG : qlen);
+    memcpy(s->cfg, q, s->cfg_len);
+    /* La fréquence ne vient jamais de set_config, seulement des commandes d'horloge (§7.1). */
+    struct cfg_it it; const uint8_t *e; unsigned n, ntx, nrx;
+    cfg_begin(s, &it); ntx = it.ntx; nrx = it.nrx;
+    con_puts("set_config "); con_hex(token, 8); con_puts(" tx "); con_hex(ntx, 2); con_puts(" rx "); con_hex(nrx, 2); con_putc('\n');
+    put32(b, OK); put32(b + 4, version); put32(b + 8, token); put16(b + 12, ntx); put16(b + 14, nrx);
+    b += 16;
+    for (unsigned i = 0; i < ntx && b + 2 <= OUT_END; i++, b += 2) put16(b, 0);
+    cfg_skip_tx(&it);
+    for (unsigned i = 0; i < nrx && b + 2 <= OUT_END; i++, b += 2) {
+        unsigned res = 0;
+        if (cfg_next_rx(&it, &e, &n) && get16(e + 12) == ROUTED_RX_FLAGS) res = 0x0b;
+        put16(b, res);
+    }
+    if (s->has_master && !s->is_master) {
+        /* Esclave : pas d'activate_config ; départ estimé à une avance fixe après set_config. */
+        uint32_t mst = master_st(s, st);
+        uint32_t at = align512(mst + lead(s, SLAVE_START_LEAD));
+        s->has_pending = 1; s->pending_token = token; s->pending_at = st + (at - mst);
+        s->activation_token = token; s->activation_at = at;
+    }
+    return b;
+}
+
+static uint8_t *body_activate(sg_t *s, uint8_t *b, const uint8_t *q, uint32_t st)
+{
+    uint32_t token = get32(q);
+    if (token == s->activated) { put32(b, E_SAME_CONFIG); return b + 4; }
+    s->activated = token;
+    uint32_t cur = now_st(s, st);
+    uint32_t at = align512(cur + lead(s, ACTIVATE_LEAD));
+    s->activation_token = token; s->activation_at = at;
+    s->has_pending = 1; s->pending_token = token; s->pending_at = st + (at - cur);
+    if (s->is_master) { s->trans_state = 5; s->trans_value = at; }
+    con_puts("activate "); con_hex(token, 8); con_puts(" a "); con_hex(at, 8); con_putc('\n');
+    put32(b, OK); put32(b + 4, at);
+    return b + 8;
+}
+
+static uint8_t *table_head(const sg_t *s, uint8_t *b, unsigned returned, unsigned total)
+{
+    put32(b, OK); put32(b + 4, s->token);
+    if (s->cfg_len >= 36) memcpy(b + 8, s->cfg + 20, 16); else memset(b + 8, 0, 16);   /* GUID du contrôleur */
+    put32(b + 24, 1); put16(b + 28, returned); put16(b + 30, total);
+    return b + 32;
+}
+
+static unsigned listed_rx(const sg_t *s)
+{
+    struct cfg_it it; const uint8_t *e; unsigned n, count = 0;
+    cfg_begin(s, &it); cfg_skip_tx(&it);
+    while (cfg_next_rx(&it, &e, &n)) if (get16(e + 12) != ROUTED_RX_FLAGS) count++;
+    return count;
+}
+
+static uint8_t *body_rx_table(const sg_t *s, uint8_t *b, const uint8_t *q)
+{
+    unsigned first = get16(q), max = get16(q + 2), idx = 0, returned = 0, n;
+    struct cfg_it it; const uint8_t *e;
+    uint8_t *head = b;
+    b = table_head(s, b, 0, listed_rx(s));
+    cfg_begin(s, &it); cfg_skip_tx(&it);
+    while (cfg_next_rx(&it, &e, &n)) {
+        if (get16(e + 12) == ROUTED_RX_FLAGS) continue;
+        if (idx++ < first || returned >= max) continue;
+        unsigned size = (16 + 2 * n + 3) & ~3u;
+        if (b + size > OUT_END) break;
+        memset(b, 0, size);
+        put16(b, get16(e + 6)); memcpy(b + 2, e, 6);     /* stream_id, MAC source */
+        put16(b + 8, get16(e + 10)); put16(b + 10, get16(e + 12)); put16(b + 12, n);
+        for (unsigned i = 0; i < n; i++) put16(b + 16 + 2 * i, get16(e + 16 + 4 * i));   /* canaux du flux */
+        b += size; returned++;
+    }
+    put16(head + 28, returned);
+    return b;
+}
+
+static uint8_t *body_tx_table(const sg_t *s, uint8_t *b, const uint8_t *q)
+{
+    unsigned first = get16(q), max = get16(q + 2), idx = 0, returned = 0, n;
+    struct cfg_it it; const uint8_t *e;
+    uint8_t *head = b;
+    b = table_head(s, b, 0, 0);
+    cfg_begin(s, &it);
+    while (cfg_next_tx(&it, &e, &n)) {
+        if (idx++ < first || returned >= max) continue;
+        unsigned size = (16 + 2 * n + 3) & ~3u;
+        if (b + size > OUT_END) break;
+        memset(b, 0, size);
+        put16(b, get16(e + 6)); memcpy(b + 2, e, 6);     /* index, MAC destination */
+        put16(b + 8, get16(e + 8)); put16(b + 10, get16(e + 12)); put16(b + 12, n);   /* flux distant, fpp */
+        memcpy(b + 16, e + 20, 2 * n);
+        b += size; returned++;
+    }
+    put16(head + 28, returned); put16(head + 30, returned);   /* la référence rend le même nombre deux fois */
+    return b;
+}
+
+static uint8_t *body_rx_status(sg_t *s, uint8_t *b, const uint8_t *q, uint32_t st)
+{
+    unsigned want = get16(q + 2);
+    uint32_t token = running_token(s, st);
+    unsigned total = token == s->token ? listed_rx(s) : 0;
+    unsigned n = want < total ? want : total;
+    if (n > 48) n = 48;
+    put32(b, OK); put32(b + 4, token); put16(b + 8, n); put16(b + 10, total);
+    b += 12;
+    for (unsigned i = 0; i < n; i++, b += 28) { memset(b, 0, 28); put32(b, i); put32(b + 24, 8); }
+    return b;
+}
+
+/* Requête d'un contrôleur qui nous est adressée. `q` : corps, `qlen` : sa longueur. */
+static void request(sg_t *s, const uint8_t *src, const uint8_t *p, unsigned svc, unsigned op,
+                    const uint8_t *q, unsigned qlen, uint32_t st, uint32_t ms)
+{
+    uint8_t *b = reply(s, src, p);
+    int ping = 0;
+    unsigned key = svc << 8 | op, k;
+    for (k = 0; k < s->seen_n && s->seen_req[k] != key; k++) ;
+    if (k == s->seen_n && k < SG_NSEEN) {                /* première fois : on la note sur la console */
+        s->seen_req[s->seen_n++] = (uint16_t)key;
+        con_puts("req "); con_hex(svc, 2); con_putc('.'); con_hex(op, 2); con_puts(" lg "); con_hex(qlen, 3); con_putc('\n');
+    }
+    switch (svc << 8 | op) {
+    case S_DEV << 8 | 0x02: b = body_services(s, b); break;
+    case S_DEV << 8 | 0x05:
+        if (s->has_owner) { put32(b, E_CLAIMED); }
+        else {
+            memcpy(s->owner, src, 6); s->has_owner = 1; put32(b, OK);
+            con_puts("approprie par "); con_mac(src); con_putc('\n');
+        }
+        b += 4; break;
+    case S_DEV << 8 | 0x08:
+        if (qlen >= 4) s->dev_state = get32(q);
+        s->ident_until = ms + 10000;                     /* 1 = identification, bornée à 10 s */
+        con_puts("set_state "); con_hex(s->dev_state, 2); con_putc('\n');
+        put32(b, OK); b += 4; break;
+    case S_DEV << 8 | 0x0a:
+        s->has_owner = 0; con_puts("libere\n");
+        put32(b, OK); b += 4; break;
+    case S_STREAM << 8 | 0x10: b = body_caps(s, b); break;
+    case S_STREAM << 8 | 0x14: if (qlen < 4) return; b = body_rx_table(s, b, q); break;
+    case S_STREAM << 8 | 0x17: if (qlen < 8) return; b = body_rx_status(s, b, q, st); break;
+    case S_STREAM << 8 | 0x18: if (qlen < 4) return; b = body_tx_table(s, b, q); break;
+    case S_STREAM << 8 | 0x1c: if (qlen < 4) return; b = body_activate(s, b, q, st); break;
+    case S_STREAM << 8 | 0x1e: if (qlen < 44) return; b = body_set_config(s, b, q, qlen, st); break;
+    case S_CLOCK << 8 | 0x10: put32(b, OK); b += 4; break;
+    case S_CLOCK << 8 | 0x11: {                          /* announce_master */
+        if (qlen < 16) return;
+        uint32_t rate = get32(q + 8);
+        if (memcmp(q, s->mac, 6) == 0) become_master(s, q[6], q[7], rate, st, ms);
+        else { stand_down(s); follow(s, q, q[6], q[7], rate, st, ms); }
+        put32(b, OK); b += 4; break;
+    }
+    case S_CLOCK << 8 | 0x12: b = body_clock_status(s, b, st); break;
+    case S_CLOCK << 8 | 0x16: if (qlen < 8) return; b = body_property(s, b, q, qlen); break;
+    case S_CLOCK << 8 | 0x20: {                          /* set_master */
+        if (qlen < 16) return;
+        uint32_t rate = get32(q + 8), code = OK;
+        if (memcmp(q, s->mac, 6) == 0) {
+            if (!s->is_master) code = E_REFUSED;         /* refusé tant que announce_master(nous) n'est pas venu */
+            else if (s->trans_state == 2) code = OK;
+            else if (s->trans_state == 1) code = E_BUSY;
+            else schedule_switch(s, st);
+        } else {
+            stand_down(s);
+            if (s->has_master && memcmp(q, s->master, 6) == 0 && s->rate == rate) code = E_BUSY;
+            else follow(s, q, q[6], q[7], rate, st, ms);
+        }
+        put32(b, code); b += 4; break;
+    }
+    case S_FW << 8 | 0x01: b = body_firmware(s, b); break;
+    case S_IOC << 8 | 0x10: case S_IOC << 8 | 0x11: case S_IOC << 8 | 0x12:
+        put32(b, OK); b += 4; break;
+    case S_SYNC << 8 | 0x04: put32(b, OK); put32(b + 4, 1); b += 8; break;
+    case S_DISC << 8 | 0x01: put32(b, OK); b += 4; ping = 1; break;
+    case S_DISC << 8 | 0x03: put32(b, OK); put32(b + 4, 0); b += 8; break;
+    case S_16 << 8 | 0x30: put32(b, OK); put32(b + 4, 0); put16(b + 8, 1); put16(b + 10, 1); b += 12; break;
+    default:
+        if (svc == S_FW) {
+            /* Mise à jour du firmware par LV1 (iobox_firmware_reflash_initialize, flash_erase,
+             * flash_write...) : refusée proprement, jamais d'écriture en flash (directives § 5).
+             * Les numéros de ces opérations ne sont pas connus : toute opération du service 4
+             * autre que get_version reçoit une erreur. */
+            s->n_refused++;
+            con_puts("firmware : mise a jour refusee (op "); con_hex(op, 2); con_puts(")\n");
+            put32(b, E_REFUSED); b += 4; break;
+        }
+        /* Inconnue : pas de réponse (§5.1), mais on la note, c'est ainsi qu'on apprend le modèle. */
+        s->n_unknown++;
+        con_puts("requete inconnue svc "); con_hex(svc, 2); con_puts(" op "); con_hex(op, 2);
+        for (unsigned i = 0; i < qlen && i < 16; i++) { con_putc(' '); con_hex(q[i], 2); }
+        con_putc('\n');
+        return;
+    }
+    emit(s, b);
+    if (ping) {                                          /* discovery.op01 : puis un ping en diffusion */
+        b = own_hdr(eth(s, BCAST, 0), 3, 0x02, S_DISC, 0x02, 0x0a);
+        emit(s, b);
+    }
+}
+
+/* ------------------------------------------------------------------ entrées */
+
+void sg_init(sg_t *s, const uint8_t mac[6], const struct sg_identity *id)
+{
+    memset(s, 0, sizeof *s);
+    memcpy(s->mac, mac, 6);
+    s->id = id;
+    s->rate = 48000;
+    s->trans_value = 1;
+    if (id->prop_id) {
+        uint8_t v[4] = { id->prop_value, 0, 0, 0 };
+        prop_store(s, id->prop_id, v, 4);
+    }
+}
+
+void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms)
+{
+    if (len < 14) return;
+    const uint8_t *dst = f, *src = f + 6, *p = f + 14;
+    unsigned et = f[12] << 8 | f[13];
+    if (et == 0x8100) {
+        if (len < 18) return;
+        et = f[16] << 8 | f[17]; p = f + 18;
+    }
+    if (et != 0x8908) return;
+    unsigned plen = len - (unsigned)(p - f);
+    if (plen < HDR || memcmp(src, s->mac, 6) == 0) return;
+    s->n_rx++;
+    unsigned sp = get16(p + 6), dp = get16(p + 8), op = p[10], is_reply = p[11] & 0x80;
+    int to_us = memcmp(dst, s->mac, 6) == 0;
+
+    /* Trafic d'horloge entre pairs (§6) */
+    if (sp == S_SYNC && dp == S_SYNC && !is_reply) {
+        int from_master = s->has_master && memcmp(src, s->master, 6) == 0;
+        if (op == 0x01 && plen >= 42) {                  /* balise du maître */
+            if (!from_master) return;
+            uint32_t m_st = get32(p + 22), rate = get32(p + 38);
+            set_rate(s, rate, st);
+            uint32_t bo = m_st - st;
+            if (s->bwn && (s32(bo - s->bfilt) > 64 || s32(bo - s->bfilt) < -64)) {
+                s->bwn = 0; s->bwi = 0;                  /* saut : la base du maître a changé */
+                if (s->synced && !s->is_master) start_sync(s, ms);
+            }
+            s->bwin[s->bwi++ & 7] = bo;
+            if (s->bwn < 8) s->bwn++;
+            s->bfilt = bo;
+            for (unsigned i = 0; i < s->bwn; i++) if (s32(s->bwin[i] - s->bfilt) > 0) s->bfilt = s->bwin[i];
+            if (s->synced && s->has_bcorr && !s->is_master) { s->moff = s->bfilt + (uint32_t)s->bcorr; s->has_mref = 1; }
+            else clock_sync(s, st, m_st);
+            if (!s->is_master) sg_clock_trim(servo_step(&s->servo, m_st - st, ms));
+            s->heard = 1;
+            s->beacon_ms = ms; s->has_beacon = 1;
+            if (plen >= 70) {
+                uint32_t tok = get32(p + 50), tstate = get32(p + 62), tval = get32(p + 66);
+                if (tstate == 2) {
+                    struct sg_start *e = find_start(s, tok);
+                    if (!e) { e = &s->starts[s->starts_i]; s->starts_i = (uint8_t)((s->starts_i + 1) & 3); }
+                    e->used = 1; e->token = tok; e->at = tval;
+                } else if (tstate == 5 && s->has_pending && s->activated != s->pending_token) {
+                    if (!(s->activation_token == s->pending_token && s->activation_at == tval)) {
+                        s->activation_token = s->pending_token; s->activation_at = tval;
+                        s->pending_at = st + (tval - m_st);
+                    }
+                }
+                s->net_token = tok; s->has_net = 1;
+                running_token(s, st);
+            }
+        } else if (op == 0x03 && to_us && plen >= 46 && from_master) {
+            sync_reply(s, p + HDR, st);
+        } else if (op == 0x02 && to_us && s->is_master && plen >= 26) {
+            /* Demande d'un esclave : répondre une seule fois par (esclave, t1) (§6.4). */
+            uint32_t t1 = get32(p + HDR);
+            struct sg_seen *e = 0;
+            for (unsigned i = 0; i < 4; i++)
+                if (s->seen[i].used && memcmp(s->seen[i].mac, src, 6) == 0) e = &s->seen[i];
+            if (e && e->t1 == t1 && ms - e->ms < 500) return;
+            if (!e) { e = &s->seen[s->seen_i]; s->seen_i = (uint8_t)((s->seen_i + 1) & 3); }
+            e->used = 1; memcpy(e->mac, src, 6); e->t1 = t1; e->ms = ms;
+            uint32_t t2 = now_st(s, st);                  /* arrivée : horodatage matériel */
+            uint8_t *b = own_hdr(eth(s, src, 0), 3, 0x04, S_SYNC, 0x03, 0x09);
+            memset(b, 0, 28);
+            /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
+             * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
+            uint32_t t3 = now_st(s, sg_now());
+            if (s32(t3 - t2) < 1) t3 = t2 + 1;
+            put32(b + 4, t1); put32(b + 12, t2); put32(b + 20, t3);
+            emit(s, b + 28);
+        }
+        return;
+    }
+    /* Ping de découverte d'un nœud quelconque : toujours répondre (§5.3) */
+    if (sp == S_DISC && dp == S_DISC && op == 0x02 && !is_reply) { reply_status(s, src, p, OK); return; }
+    if (is_reply || dp != 0x64 + sp) return;
+    if (!to_us && memcmp(dst, BCAST, 6) != 0) return;
+
+    if (sp == S_DEV && op == 0x06) {                     /* présence d'un contrôleur, 5 fois par seconde */
+        uint8_t *b = reply(s, src, p);
+        unsigned n = s->id->name_len;
+        int ours = s->has_owner && memcmp(src, s->owner, 6) == 0;
+        if (ours) { s->ctrl_ms = ms; s->has_ctrl = 1; }
+        put32(b, OK); put32(b + 4, ours); put32(b + 8, n);
+        memcpy(b + 12, s->id->name, n);
+        emit(s, b + 12 + n);
+        return;
+    }
+    if (!to_us) return;
+    if (!has_service(s, sp)) {                              /* service non annoncé : ignoré, mais noté une fois */
+        unsigned key = 0x8000 | (sp & 0x7f) << 8 | op, k;
+        for (k = 0; k < s->seen_n && s->seen_req[k] != key; k++) ;
+        if (k == s->seen_n && k < SG_NSEEN) {
+            s->seen_req[s->seen_n++] = (uint16_t)key;
+            con_puts("ignore svc "); con_hex(sp, 4); con_puts(" op "); con_hex(op, 2); con_puts(" lg "); con_hex(plen - HDR, 3);
+            for (unsigned i = HDR; i < plen && i < HDR + 12; i++) { con_putc(' '); con_hex(p[i], 2); }
+            con_putc('\n');
+        }
+        return;
+    }
+    if (owner_only(sp, op) && s->has_owner && memcmp(src, s->owner, 6) != 0) {
+        reply_status(s, src, p, E_NOT_OWNER);
+        return;
+    }
+    request(s, src, p, sp, op, p + HDR, plen - HDR, st, ms);
+}
+
+void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
+{
+    if (!s->has_master) return;
+    running_token(s, st);
+    if (s->is_master) {
+        if (s->has_switch && s32(st - s->switch_at) >= 0) { s->has_switch = 0; s->trans_state = 1; s->trans_value = 1; }
+        if (s->trans_state == 5 && !s->has_pending) { s->trans_state = 0; s->trans_value = 1; }
+        if (s32(ms - s->next_beacon_ms) >= 0) {          /* balise, 10 fois par seconde */
+            s->next_beacon_ms += BEACON_INTERVAL_MS;
+            if (s32(ms - BEACON_INTERVAL_MS - s->next_beacon_ms) > 0) s->next_beacon_ms = ms - BEACON_INTERVAL_MS;
+            uint8_t *b = own_hdr(eth(s, BCAST, 1), 0, 0x04, S_SYNC, 0x01, 0x09);
+            memset(b, 0, 48);
+            put32(b, now_st(s, st)); put32(b + 16, s->rate); put32(b + 28, s->running);
+            put32(b + 36, 1); put32(b + 40, s->trans_state); put32(b + 44, s->trans_value);
+            emit(s, b + 48);
+        }
+        return;
+    }
+    /* échange de synchronisation : 10 au verrouillage, puis un par seconde pour suivre la correction */
+    if ((s->sync_left || s->synced) && s32(ms - s->sync_next_ms) >= 0 && s->heard) {
+        s->sync_next_ms = ms + (s->sync_left ? SYNC_INTERVAL_MS : 1000);
+        s->sync_t1 = st; s->has_t1 = 1;
+        uint8_t *b = own_hdr(eth(s, s->master, 1), 3, 0x04, S_SYNC, 0x02, 0x09);
+        memset(b, 0, 20);
+        put32(b, st);
+        emit(s, b + 20);
+    }
+}
+
+/* ------------------------------------------------------------------ bloc audio matériel */
+
+/* Décalage entre notre compteur et la base de temps du réseau : le même que celui de now_st(),
+ * donc des balises et des réponses de synchronisation. Maître après avoir été esclave, nous
+ * gardons la base de temps suivie (moff non nul) : l'audio doit être daté dans cette base aussi
+ * (sinon les paquets sont décalés de moff ; relevé sur carte face à un appareil du commerce, 2026-12-14). */
+uint32_t sg_audio_offset(const sg_t *s) { return (locked(s) && s->has_mref) ? s->moff : 0; }
+
+unsigned sg_audio_program(const sg_t *s, unsigned test)
+{
+    static const uint8_t sghdr[14] = { 0x01,0x05,0x03,0x00,0x01,0x10,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x00 };
+    struct cfg_it it; const uint8_t *e; unsigned n, ntx = 0, nrx = 0;
+    sg_audio_reg(0, 0);                                   /* réception coupée */
+    sg_audio_reg(8, 0); sg_audio_reg(9, 0);               /* émission coupée */
+    for (unsigned i = 4; i < 8; i++) sg_audio_reg(i, 0);
+    if (!s->running || s->running != s->token || s->rate > 50000) {
+        sg_audio_reg(0, test << 8);
+        return 0;
+    }
+    cfg_begin(s, &it);
+    while (cfg_next_tx(&it, &e, &n)) {
+        if (ntx >= 2 || n == 0 || n > 8 || get16(e + 12) != 16) continue;
+        uint8_t h[48];
+        memset(h, 0, sizeof h);
+        memcpy(h, e, 6); memcpy(h + 6, s->mac, 6); h[12] = 0x89; h[13] = 0x08;
+        memcpy(h + 14, sghdr, 14);
+        put32(h + 28, s->running);
+        put16(h + 44, 16); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
+        for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
+        uint32_t cfg = 0;
+        for (unsigned k = 0; k < 8; k++) {
+            unsigned in = k < n ? get16(e + 20 + 2 * k) : 8;
+            cfg |= (uint32_t)(in < 8 ? in : 8) << (4 * k);
+        }
+        sg_audio_reg(14 + ntx, cfg);
+        sg_audio_reg(8 + ntx, 0x10 | n);
+        ntx++;
+    }
+    cfg_skip_tx(&it);
+    for (unsigned k = 0; k < 64; k++) sg_audio_reg(12, k << 4);            /* carte vidée */
+    while (cfg_next_rx(&it, &e, &n)) {
+        if (nrx >= 4 || get16(e + 10) != 16) continue;
+        sg_audio_reg(4 + nrx, 0x80000000u | (uint32_t)(get16(e + 6) & 0x7f) << 24 |
+                     (uint32_t)e[3] | (uint32_t)e[4] << 8 | (uint32_t)e[5] << 16);
+        for (unsigned k = 0; k < n && k < 16; k++) {
+            unsigned o = get16(e + 16 + 4 * k + 2);          /* (voie du flux, notre sortie) ; rang = position */
+            for (unsigned d = 0; d < 8; d++)                  /* sortie annoncée -> DAC */
+                if (s->id->dac_out[d] == o) sg_audio_reg(12, nrx << 8 | k << 4 | 8 | d);
+        }
+        nrx++;
+    }
+    sg_audio_reg(3, s->running);
+    sg_audio_reg(1, sg_audio_offset(s));
+    sg_audio_reg(2, 48);
+    sg_audio_reg(0, 1 | test << 8);
+    return ntx << 8 | nrx;
+}

@@ -1,0 +1,62 @@
+# SD8 Control, the OpenStagebox I/O module for Waves LV1 (Windows x64). Cross-compiled with
+# mingw-w64 (macOS: brew install mingw-w64; Debian/Ubuntu: apt install mingw-w64; Windows: MSYS2).
+#
+#   make            everything below
+#   make bundle     build/bundle/SD8 Control.bundle, what the Manager embeds
+#   make setup      build/SD8ControlSetup.exe, small stand-alone installer for driver development
+#   make tests      build/host_harness.exe and build/render_panel.exe, to run on Windows
+CC := x86_64-w64-mingw32-gcc
+CFLAGS := -O2 -Wall -Wextra -Werror -std=c11
+B ?= build
+PYTHON ?= python3
+DEV := devices/sd8
+
+# Date written in the DLL header. Fixed, so that the same sources and compiler give the same bytes:
+# the Manager pins the SHA-256 of every file. Change it together with the module version.
+export SOURCE_DATE_EPOCH ?= 1797279838
+
+# Preferred load address. Fixed too: by default the linker derives it from the output path.
+IMAGE_BASE := 0x25a360000
+
+# Panel background and inventory icon. Override only with pictures you may redistribute.
+FACE_BMP ?= $(B)/sd8_face.bmp
+ICON_PNG ?= $(B)/sd8_icon.png
+
+all: bundle setup tests
+bundle: $(B)/sd8_paquet.bin
+setup: $(B)/SD8ControlSetup.exe
+tests: $(B)/host_harness.exe $(B)/render_panel.exe
+
+$(B)/sd8_face.bmp: assets/generate_front_panel.py | $(B)
+	$(PYTHON) $< --bmp $@
+
+$(B)/sd8_icon.png: assets/generate_front_panel.py | $(B)
+	$(PYTHON) $< --icon $@
+
+# The linker records this file name in the DLL export table: renaming it changes the binary.
+$(B)/sd8_natif.dll: $(DEV)/driver.c $(DEV)/panel.c $(DEV)/sd8.h $(FACE_BMP) | $(B)
+	$(CC) $(CFLAGS) -DSD8_NATIF -DIMAGE_BMP='"$(FACE_BMP)"' -shared -static-libgcc -s \
+	  -Wl,--image-base,$(IMAGE_BASE) \
+	  -o $@ $(DEV)/driver.c $(DEV)/panel.c -lgdi32 -luser32 -lmsimg32
+
+$(B)/sd8_paquet.bin: bundle/make_bundle.py $(B)/sd8_natif.dll $(ICON_PNG)
+	rm -rf "$(B)/bundle"
+	$(PYTHON) bundle/make_bundle.py --dll $(B)/sd8_natif.dll --icone $(ICON_PNG) --sortie $(B)
+
+$(B)/SD8ControlSetup.exe: bundle/setup.c $(B)/sd8_paquet.bin | $(B)
+	$(CC) $(CFLAGS) -Wno-format-truncation -DPAQUET='"$(B)/sd8_paquet.bin"' -o $@ $<
+
+$(B)/host_harness.exe: tests/host_harness.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $<
+
+$(B)/render_panel.exe: tests/render_panel.c $(DEV)/panel.c $(DEV)/sd8.h $(FACE_BMP) | $(B)
+	$(CC) $(CFLAGS) -I$(DEV) -DSD8_NATIF -DPANNEAU_ESSAI -DIMAGE_BMP='"$(FACE_BMP)"' -o $@ $< $(DEV)/panel.c \
+	  -lgdi32 -luser32
+
+$(B):
+	mkdir -p $@
+
+clean:
+	rm -rf $(B)
+
+.PHONY: all bundle setup tests clean

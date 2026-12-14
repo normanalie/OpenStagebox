@@ -1,0 +1,14 @@
+{
+  "id": "behringer-s32",
+  "manufacturer": "Behringer",
+  "model": "S32",
+  "enabled": false,
+  "backend": null,
+  "usb_vid": null,
+  "product_pattern": null,
+  "revisions": [],
+  "controller_versions": [],
+  "limitations": [
+    "Planned. Hardware identifiers and programming method are unknown."
+  ]
+}

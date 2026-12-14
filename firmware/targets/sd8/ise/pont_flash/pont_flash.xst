@@ -1,0 +1,8 @@
+run
+-ifn pont_flash.prj
+-ifmt mixed
+-ofn pont_flash
+-ofmt NGC
+-p xc3s1400a-4-ft256
+-top pont_flash
+-iobuf YES

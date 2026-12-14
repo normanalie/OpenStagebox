@@ -1,0 +1,6 @@
+setMode -bs
+setCable -port svf -file "pont_flash.svf"
+addDevice -p 1 -file "pont_flash.bit"
+program -p 1
+closeCable
+quit

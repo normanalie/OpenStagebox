@@ -1,0 +1,15 @@
+{
+  "comment": "SHA-256 of all USB reports produced by the command-line flasher that programmed a real revision A SD8, for images made by random.Random(size).randbytes(size). Reference values: never regenerate them from this code base.",
+  "fpga": {
+    "5000": "ee86c727a910781ed595597d0a20991f8cf0af63e279fbea0bfb8d17f9f45504",
+    "510716": "c696cdaeb254db1162f9f9b4f1c2e9c35e5f2fd716b665ff4a0ab20c010bb7ff",
+    "511996": "be2e936018c8a333c6d3d5729687266ea866c1487ae5e019182c4bcfb43ca21f",
+    "511997": "39989913cc688cf847f032ac9f125294a97d09db1867dd80c7ff84351f4ed45e",
+    "578864": "d1f2d7f0d8740a0f81d52df9781d9da8abb2851aa42a1bafd786e9f7b6173b99",
+    "592792": "97c7e6bd786b8163b3acfb30326b24e736301f73929a4ec2d3c52e7c09b7fdc1"
+  },
+  "controller": "06604a62113373c8c3cd627425f9adbb3309a28849b716210461233efd2a775c",
+  "release": {
+    "openstagebox-sd8-1.1.1": "c0612eefb2195f013c73e361b2025988380d61aeed3f8f72738ffffbee51e417"
+  }
+}

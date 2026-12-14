@@ -1,0 +1,421 @@
+// Chemin audio SoundGrid, entièrement matériel : le processeur ne fait que le configurer.
+//
+// Format des paquets (stream.audio, relevé face à LV1 16.5) : en-tête Ethernet, en-tête SoundGrid
+// de 22 octets (service 1 vers 1, opcode 0), jeton de configuration (octets 28 à 31 de la trame),
+// compteur d'échantillons du premier échantillon (40 à 43), échantillons par paquet (44, 45),
+// numéro de flux (46, 47), puis les échantillons en flottant 32 bits petit-boutiste, voie par
+// voie. FPP échantillons par paquet (16 avec LV1).
+//
+// Réception (domaine clk, 100 MHz) : un paquet qui nous est adressé est retenu si son jeton est
+// celui attendu et si (adresse source, numéro de flux) figure dans la table des 4 flux. Chaque
+// échantillon est rangé tel quel dans le tampon de gigue, à l'adresse {sortie, date} : la date
+// est le compteur du maître, donc l'ordre et le retard d'arrivée n'importent pas.
+// Le CRC n'est pas vérifié avant rangement : une trame corrompue donne un paquet faux.
+//
+// Lecture (domaine c16) : à chaque échantillon, la sortie c joue la case de date
+// (compteur du maître - lat). Une sortie qui n'a rien reçu depuis 255 échantillons est muette.
+//
+// Émission : à chaque échantillon les 8 entrées sont converties en flottant et rangées ; tous
+// les FPP échantillons, chaque flux d'émission actif part : 48 octets d'en-tête préparés par le
+// processeur (la date y est insérée), puis les voies listées.
+//
+// Les conversions flottant <-> 24 bits se font toutes à 16 MHz, où le temps ne manque pas.
+// Écrit pour XST (Spartan-3A) : pas d'écriture à indice variable dans un vecteur, mémoires
+// décrites selon les modèles de bloc RAM, contenu initial seulement en simulation.
+module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
+    input c16,
+    input tick, input [31:0] st,         // un échantillon ; compteur local
+    // registres (processeur)
+    input reg_we, input reg_re, input [4:0] reg_a, input [31:0] reg_wd, output reg [31:0] reg_rd = 0,
+    // convertisseurs : entrées prises et sorties rendues à chaque tick (24 bits signés par voie)
+    input [191:0] adc, output reg [191:0] dac = 0,
+    // RMII
+    input clk, input rx_en, input rx_dv, input [1:0] rx_d, input [47:0] mac,
+    input tx_en, input txq_idle, output reg tx_hold = 0,
+    output reg txen = 0, output reg [1:0] txd = 0);
+
+    localparam FPP = 1 << LGF;
+
+    function [31:0] crc2b(input [31:0] c, input [1:0] b);
+        reg [31:0] x;
+        begin
+            x = c;
+            x = (x >> 1) ^ ((x[0] ^ b[0]) ? 32'hEDB88320 : 32'h0);
+            x = (x >> 1) ^ ((x[0] ^ b[1]) ? 32'hEDB88320 : 32'h0);
+            crc2b = x;
+        end
+    endfunction
+
+    // Flottant simple précision vers 24 bits signés (1.0 = pleine échelle, saturé).
+    function [23:0] f2s(input [31:0] f);
+        reg [7:0] e; reg [23:0] m; reg [7:0] sh; reg [23:0] v;
+        begin
+            e = f[30:23]; m = {1'b1, f[22:0]}; sh = 8'd127 - e;
+            if (e >= 8'd127) v = 24'h7FFFFF;
+            else if (sh > 8'd23) v = 24'h0;
+            else v = m >> sh[4:0];
+            f2s = f[31] ? -v : v;
+        end
+    endfunction
+
+    // 24 bits signés vers flottant (priorité du premier 1 en cascade, sans boucle).
+    function [31:0] s2f(input [23:0] s);
+        reg [23:0] a; reg [4:0] lz; integer k;
+        begin
+            a = s[23] ? -s : s;
+            lz = 5'd0;
+            for (k = 0; k < 24; k = k + 1) if (a[k]) lz = 23 - k;
+            a = a << lz;
+            s2f = (s == 0) ? 32'h0 : {s[23], 8'd127 - {3'b0, lz}, a[22:0]};
+        end
+    endfunction
+
+    // ---------------------------------------------------------------- registres
+    //  0 E : bit 0 réception, bits 15:8 signal de test sur l'entrée i ; L : paquets reçus et émis
+    //  1 E : décalage (compteur du maître = st + décalage)      2 E : retard de lecture (7 bits)
+    //  3 E : jeton attendu en réception
+    //  4 à 7 E : flux reçu i : bit 31 valide, [30:24] numéro de flux, [23:0] fin de l'adresse source
+    //  8, 9 E : flux émis 0 et 1 : bit 4 actif, [3:0] nombre de voies
+    // 12 E : carte de réception {flux[1:0], position[3:0], valide, sortie[2:0]}
+    // 13 E : octet d'en-tête d'émission {flux, rang[5:0], octet[7:0]}
+    // 14, 15 E : voies des flux émis 0 et 1 : 8 x 4 bits (entrée, ou 8 à 15 pour du silence)
+    // 16 à 31 L : crêtes depuis la dernière lecture (16 à 23 entrées, 24 à 31 sorties)
+    reg [15:0] ctl = 0;
+    reg [31:0] off = 0, token = 0;
+    reg [6:0] lat = 7'd48;
+    reg [31:0] rs0 = 0, rs1 = 0, rs2 = 0, rs3 = 0;
+    reg [31:0] tcfg0 = 0, tcfg1 = 0;
+    reg [4:0] tctl0 = 0, tctl1 = 0;
+    always @(posedge c16) if (reg_we) begin
+        case (reg_a)
+            5'd0: ctl <= reg_wd[15:0];
+            5'd1: off <= reg_wd;
+            5'd2: lat <= reg_wd[6:0];
+            5'd3: token <= reg_wd;
+            5'd4: rs0 <= reg_wd;
+            5'd5: rs1 <= reg_wd;
+            5'd6: rs2 <= reg_wd;
+            5'd7: rs3 <= reg_wd;
+            5'd8: tctl0 <= reg_wd[4:0];
+            5'd9: tctl1 <= reg_wd[4:0];
+            5'd14: tcfg0 <= reg_wd;
+            5'd15: tcfg1 <= reg_wd;
+            default: ;
+        endcase
+    end
+    // Mémoires de configuration (LUT) : écrites à 16 MHz, lues sans horloge dans le domaine clk.
+    // Elles ne changent que pendant une reprogrammation, réception et émission coupées.
+    reg [3:0] map [0:63];
+    reg [7:0] hdr [0:127];
+    integer q;
+`ifdef SIM
+    initial begin
+        for (q = 0; q < 64; q = q + 1) map[q] = 0;
+        for (q = 0; q < 128; q = q + 1) hdr[q] = 0;
+    end
+`endif
+    always @(posedge c16) if (reg_we && reg_a == 5'd12) map[reg_wd[9:4]] <= reg_wd[3:0];
+    always @(posedge c16) if (reg_we && reg_a == 5'd13) hdr[reg_wd[14:8]] <= reg_wd[7:0];
+
+    // ---------------------------------------------------------------- réception (clk)
+    reg [31:0] jb [0:1023];              // tampon de gigue : 8 sorties x 128 dates (bloc RAM)
+`ifdef SIM
+    initial for (q = 0; q < 1024; q = q + 1) jb[q] = 0;
+`endif
+    reg [1:0] rs = 0;                    // 0 repos, 1 préambule, 2 données, 3 rejet
+    reg [13:0] rn = 0;
+    reg [5:0] bsh = 0; reg [23:0] wsh = 0;
+    wire [7:0] bv = {rx_d, bsh};
+    wire [11:0] bi = rn[13:2];
+    wire [47:0] macsh = mac >> {bi[2:0], 3'b000};
+    reg rok = 0;
+    reg [23:0] src = 0; reg [31:0] tok = 0, rts = 0; reg [15:0] sid = 0;
+    reg [1:0] slot = 0; reg hit = 0;
+    wire [3:0] hits = {rs3[31] && rs3[23:0] == src && {9'b0, rs3[30:24]} == sid,
+                       rs2[31] && rs2[23:0] == src && {9'b0, rs2[30:24]} == sid,
+                       rs1[31] && rs1[23:0] == src && {9'b0, rs1[30:24]} == sid,
+                       rs0[31] && rs0[23:0] == src && {9'b0, rs0[30:24]} == sid};
+    wire [11:0] si = bi - 12'd48;        // rang de l'octet dans les échantillons
+    // Rangement en trois temps (le chemin octet -> carte -> adresse ne tient pas en 10 ns) :
+    // p1 au dernier octet d'un échantillon, lecture de la carte, puis écriture du tampon.
+    reg p1 = 0, p2 = 0; reg [11:0] p1si = 0; reg [31:0] p1d = 0, p2d = 0;
+    reg [3:0] mvq = 0; reg [6:0] p2t = 0;
+    wire [3:0] mv = map[{slot, p1si[LGF+5:LGF+2]}];
+    reg jwe = 0; reg [9:0] jwa = 0; reg [31:0] jwd = 0;
+    reg [7:0] fresh = 0;                 // bascule à chaque échantillon rangé pour la sortie
+    reg [15:0] n_rx = 0;
+    always @(posedge clk) if (jwe) jb[jwa] <= jwd;
+    integer qf;
+    always @(posedge clk) begin
+        jwe <= 0; p1 <= 0; p2 <= p1;
+        mvq <= mv; p2d <= p1d; p2t <= rts[6:0] + {{(7-LGF){1'b0}}, p1si[LGF+1:2]};
+        if (p2 && mvq[3]) begin jwe <= 1; jwa <= {mvq[2:0], p2t}; jwd <= p2d; end
+        if (jwe) for (qf = 0; qf < 8; qf = qf + 1) if (jwa[9:7] == qf) fresh[qf] <= ~fresh[qf];
+        if (rx_en) case (rs)
+            2'd0: if (rx_dv && rx_d == 2'b01) rs <= 2'd1;
+            2'd1: if (!rx_dv) rs <= 2'd0;
+                  else if (rx_d == 2'b11) begin rs <= 2'd2; rn <= 0; rok <= ctl[0]; hit <= 0; end
+                  else if (rx_d != 2'b01) rs <= 2'd3;
+            2'd2: begin
+                rn <= rn + 1'b1;
+                bsh <= {rx_d, bsh[5:2]};
+                if (rn[1:0] == 2'b11) begin
+                    wsh <= {bv, wsh[23:8]};
+                    if (bi < 6 && bv != macsh[7:0]) rok <= 0;
+                    if (bi >= 9 && bi < 12) src <= {bv, src[23:8]};
+                    if (bi == 12 && bv != 8'h89) rok <= 0;
+                    if (bi == 13 && bv != 8'h08) rok <= 0;
+                    // service 1 vers service 1, opcode 0
+                    if ((bi == 20 || bi == 22) && bv != 8'h01) rok <= 0;
+                    if ((bi == 21 || bi == 23 || bi == 24) && bv != 8'h00) rok <= 0;
+                    if (bi >= 28 && bi < 32) tok <= {bv, tok[31:8]};
+                    if (bi >= 40 && bi < 44) rts <= {bv, rts[31:8]};
+                    if (bi == 44 && bv != FPP) rok <= 0;
+                    if (bi == 45 && bv != 0) rok <= 0;
+                    if (bi == 46 || bi == 47) sid <= {bv, sid[15:8]};
+                    if (bi == 48) begin                  // en-tête complet : flux connu ?
+                        hit <= rok && tok == token && hits != 0;
+                        slot <= hits[0] ? 2'd0 : hits[1] ? 2'd1 : hits[2] ? 2'd2 : 2'd3;
+                        if (rok && tok == token && hits != 0) n_rx <= n_rx + 1'b1;
+                    end
+                    // échantillon complet : rangé trois cycles plus tard (pipeline ci-dessous)
+                    p1 <= hit && bi >= 51 && si[1:0] == 2'b11 && si[11:LGF+6] == 0;
+                    p1si <= si; p1d <= {bv, wsh};
+                end
+                if (!rx_dv) rs <= 2'd0;
+            end
+            2'd3: if (!rx_dv) rs <= 2'd0;
+        endcase
+    end
+
+    // ---------------------------------------------------------------- séquenceur (c16)
+    // Après chaque tick : 8 pas, un par voie. Entrée c convertie et rangée pour l'émission ;
+    // sortie c lue dans le tampon de gigue, convertie, rendue au tick suivant.
+    wire [31:0] mt = st + off;           // compteur du maître
+    reg [31:0] mtl = 0;                  // sa valeur pour l'échantillon en cours de traitement
+    reg [3:0] ph = 4'd15;                // 0 à 7 : voie lue ; 15 : repos
+    reg [9:0] jra = 0; reg [31:0] jrd = 0;
+    always @(posedge c16) jrd <= jb[jra];
+    reg [63:0] alive = 0;                // 8 décomptes de 8 bits
+    reg [7:0] f1 = 0, f2 = 0, f3 = 0;
+    reg [191:0] dacn = 0;
+    reg [383:0] pk = 0;                  // 16 crêtes de 24 bits
+    // tampon d'émission : 2 paquets x 8 entrées x 16 dates (bloc RAM, écrit à 16 MHz, lu à 100 MHz)
+    reg [31:0] tb [0:255];
+`ifdef SIM
+    initial for (q = 0; q < 256; q = q + 1) tb[q] = 0;
+`endif
+    reg twe = 0; reg [7:0] twa = 0; reg [31:0] twd = 0;
+    always @(posedge c16) if (twe) tb[twa] <= twd;
+    reg [4:0] tone_i = 0;
+    reg [23:0] tone;
+    always @* case (tone_i[4:0])         // sinus de 32 points (1,5 kHz à 48 kHz), -12 dB
+        0: tone = 24'h000000; 1: tone = 24'h063E2E; 2: tone = 24'h0C3EF1; 3: tone = 24'h11C73B;
+        4: tone = 24'h16A09E; 5: tone = 24'h1A9B66; 6: tone = 24'h1D906C; 7: tone = 24'h1F6298;
+        8: tone = 24'h200000; 9: tone = 24'h1F6298; 10: tone = 24'h1D906C; 11: tone = 24'h1A9B66;
+        12: tone = 24'h16A09E; 13: tone = 24'h11C73B; 14: tone = 24'h0C3EF1; 15: tone = 24'h063E2E;
+        16: tone = 24'h000000; 17: tone = 24'hF9C1D2; 18: tone = 24'hF3C10F; 19: tone = 24'hEE38C5;
+        20: tone = 24'hE95F62; 21: tone = 24'hE5649A; 22: tone = 24'hE26F94; 23: tone = 24'hE09D68;
+        24: tone = 24'hE00000; 25: tone = 24'hE09D68; 26: tone = 24'hE26F94; 27: tone = 24'hE5649A;
+        28: tone = 24'hE95F62; 29: tone = 24'hEE38C5; 30: tone = 24'hF3C10F; default: tone = 24'hF9C1D2;
+    endcase
+    wire [2:0] c = ph[2:0];
+    // signal de test : -24 dB, sur les entrées désignées
+    wire [7:0] tsel = ctl[15:8] >> c;
+    // Échantillon de la voie c. Auparavant adc >> ({c, 4'b0} + {c, 3'b0}) : la somme était
+    // évaluée sur 7 bits (144 -> 16, 168 -> 40), si bien que les voies 7 et 8 émises vers le
+    // réseau étaient les voies 2 et 3 décalées de 8 bits (relevé sur carte le 2026-12-14).
+    reg [23:0] adc_c;
+    always @* case (c)
+        3'd0: adc_c = adc[23:0];
+        3'd1: adc_c = adc[47:24];
+        3'd2: adc_c = adc[71:48];
+        3'd3: adc_c = adc[95:72];
+        3'd4: adc_c = adc[119:96];
+        3'd5: adc_c = adc[143:120];
+        3'd6: adc_c = adc[167:144];
+        default: adc_c = adc[191:168];
+    endcase
+    wire [23:0] in_s = tsel[0] ? {{2{tone[23]}}, tone[23:2]} : adc_c;
+    wire [23:0] in_a = in_s[23] ? -in_s : in_s;
+    // La case de gigue de la voie c sort deux cycles après le pas c (adresse, puis lecture).
+    reg [2:0] c1 = 0, c2 = 0; reg v1 = 0, v2 = 0;
+    wire [63:0] alsh = alive >> {c2, 3'b0};
+    wire [23:0] o_s = alsh[7:0] != 0 ? f2s(jrd) : 24'h0;
+    wire [23:0] o_a = o_s[23] ? -o_s : o_s;
+    // Choix d'une crête parmi 16 par multiplexeur explicite. Les décalages variables de 384 bits
+    // (pk >> 24 c) étaient justes en simulation mais faux une fois synthétisés par XST : le bit 7
+    // du décalage était perdu (crêtes 7 et 8 = crêtes 2 et 3 à +48 dB, relevé sur carte le
+    // 2026-12-14 ; auparavant, sur 8 bits, la crête 11 et au-delà).
+    // (blocs always plutôt qu'une fonction : XST 14.7 synthétise mal les sélections dans une fonction)
+    wire [3:0] ki = {1'b0, c}, ko = {1'b1, c2}, kr = reg_a[3:0];
+    reg [23:0] pki;
+    always @* case (ki)
+        4'd0: pki = pk[23:0];
+        4'd1: pki = pk[47:24];
+        4'd2: pki = pk[71:48];
+        4'd3: pki = pk[95:72];
+        4'd4: pki = pk[119:96];
+        4'd5: pki = pk[143:120];
+        4'd6: pki = pk[167:144];
+        4'd7: pki = pk[191:168];
+        4'd8: pki = pk[215:192];
+        4'd9: pki = pk[239:216];
+        4'd10: pki = pk[263:240];
+        4'd11: pki = pk[287:264];
+        4'd12: pki = pk[311:288];
+        4'd13: pki = pk[335:312];
+        4'd14: pki = pk[359:336];
+        default: pki = pk[383:360];
+    endcase
+    reg [23:0] pko;
+    always @* case (ko)
+        4'd0: pko = pk[23:0];
+        4'd1: pko = pk[47:24];
+        4'd2: pko = pk[71:48];
+        4'd3: pko = pk[95:72];
+        4'd4: pko = pk[119:96];
+        4'd5: pko = pk[143:120];
+        4'd6: pko = pk[167:144];
+        4'd7: pko = pk[191:168];
+        4'd8: pko = pk[215:192];
+        4'd9: pko = pk[239:216];
+        4'd10: pko = pk[263:240];
+        4'd11: pko = pk[287:264];
+        4'd12: pko = pk[311:288];
+        4'd13: pko = pk[335:312];
+        4'd14: pko = pk[359:336];
+        default: pko = pk[383:360];
+    endcase
+    reg [23:0] pkr;
+    always @* case (kr)
+        4'd0: pkr = pk[23:0];
+        4'd1: pkr = pk[47:24];
+        4'd2: pkr = pk[71:48];
+        4'd3: pkr = pk[95:72];
+        4'd4: pkr = pk[119:96];
+        4'd5: pkr = pk[143:120];
+        4'd6: pkr = pk[167:144];
+        4'd7: pkr = pk[191:168];
+        4'd8: pkr = pk[215:192];
+        4'd9: pkr = pk[239:216];
+        4'd10: pkr = pk[263:240];
+        4'd11: pkr = pk[287:264];
+        4'd12: pkr = pk[311:288];
+        4'd13: pkr = pk[335:312];
+        4'd14: pkr = pk[359:336];
+        default: pkr = pk[383:360];
+    endcase
+    reg go = 0; reg gbank = 0; reg [31:0] gts = 0;       // un paquet est prêt (bascule), sa banque, sa date
+    reg [15:0] n_rx_s1 = 0, n_rx_s2 = 0, n_tx_s1 = 0, n_tx_s2 = 0;
+    wire [15:0] n_tx;
+    integer qa;
+    always @(posedge c16) begin
+        f1 <= fresh; f2 <= f1; f3 <= f2;
+        n_rx_s1 <= n_rx; n_rx_s2 <= n_rx_s1; n_tx_s1 <= n_tx; n_tx_s2 <= n_tx_s1;
+        v1 <= 0; c2 <= c1; v2 <= v1; twe <= 0;
+        if (tick) begin
+            ph <= 0; mtl <= mt; tone_i <= tone_i + 1'b1;
+            dac <= dacn;
+            for (qa = 0; qa < 8; qa = qa + 1) if (alive[8*qa +: 8] != 0) alive[8*qa +: 8] <= alive[8*qa +: 8] - 1'b1;
+        end else if (!ph[3]) begin
+            ph <= (ph == 4'd7) ? 4'd15 : ph + 1'b1;
+            jra <= {c, mtl[6:0] - lat};
+            c1 <= c; v1 <= 1;
+            twe <= 1; twa <= {mtl[LGF], c, mtl[LGF-1:0]}; twd <= s2f(in_s);
+            for (qa = 0; qa < 8; qa = qa + 1)
+                if (c == qa && in_a > pki) pk[24*qa +: 24] <= in_a;
+            if (ph == 4'd7 && mtl[LGF-1:0] == {LGF{1'b1}}) begin
+                go <= ~go; gbank <= mtl[LGF]; gts <= mtl - (FPP - 1);
+            end
+        end
+        if (v2) for (qa = 0; qa < 8; qa = qa + 1) if (c2 == qa) begin
+            dacn[24*qa +: 24] <= o_s;
+            if (o_a > pko) pk[24*(8+qa) +: 24] <= o_a;
+        end
+        for (qa = 0; qa < 8; qa = qa + 1) if (f3[qa] != f2[qa]) alive[8*qa +: 8] <= 8'd255;
+        // la lecture d'une crête la remet à zéro
+        if (reg_re && reg_a[4]) for (qa = 0; qa < 16; qa = qa + 1) if (reg_a[3:0] == qa) pk[24*qa +: 24] <= 24'h0;
+        reg_rd <= reg_a[4] ? {8'h0, pkr} : {n_rx_s2, n_tx_s2};
+    end
+
+    // ---------------------------------------------------------------- émission (clk)
+    reg [2:0] gos = 0;
+    reg pend = 0; reg tslot = 0;         // paquet à émettre, flux en cours
+    reg act = 0;
+    reg [13:0] k = 0;
+    reg [5:0] gap = 0;
+    reg [31:0] crc = 0;
+    reg bank = 0; reg [31:0] ts0 = 0;
+    reg [15:0] n_txr = 0;
+    assign n_tx = n_txr;
+    // configuration du flux figée au départ de chaque paquet (une reprogrammation en cours
+    // d'émission ne tronque pas la trame)
+    reg [31:0] cfg = 0; reg [4:0] tctq = 0;
+    wire [4:0] tct = act ? tctq : (tslot ? tctl1 : tctl0);
+    wire [3:0] nch = tct[3:0];
+    wire ten = tct[4];
+    // L'octet émis est préparé d'avance : pendant les 8 cycles d'un octet, l'octet d'indice `ni`
+    // (le suivant) est lu dans l'en-tête ou le tampon d'émission puis rangé dans `bnext`.
+    wire [10:0] L = 11'd48 + {nch, {(LGF+2){1'b0}}};     // longueur sans FCS
+    reg [13:0] kf = 0, kf16 = 0;                         // fin des données, fin du FCS (en dibits)
+    reg [11:0] ni = 0, nsi = 0;                          // octet suivant, et son rang dans les échantillons
+    wire [31:0] cfgs = cfg >> {nsi[LGF+4:LGF+2], 2'b00};
+    wire [3:0] chn = cfgs[3:0];
+    reg [31:0] tbq = 0; reg zq = 0; reg [7:0] hbq = 0, tsbq = 0; reg [11:0] ni1 = 0, nsi1 = 0;
+    always @(posedge clk) begin
+        tbq <= tb[{bank, chn[2:0], nsi[LGF+1:2]}];
+        zq <= chn[3];
+        hbq <= hdr[{tslot, ni[5:0]}];
+        tsbq <= ts0 >> {ni[1:0], 3'b000};
+        ni1 <= ni; nsi1 <= nsi;
+        kf <= 14'd32 + {1'b0, L, 2'b00};
+        kf16 <= 14'd48 + {1'b0, L, 2'b00};
+    end
+    wire [31:0] word = zq ? 32'h0 : tbq;
+    reg [7:0] bnext = 0, bcur = 0;
+    always @(posedge clk)
+        bnext <= (ni1 < 40) ? hbq : (ni1 < 44) ? tsbq : (ni1 < 48) ? hbq : word >> {nsi1[1:0], 3'b000};
+    // tx_en (tgl) alterne strictement : k ne change qu'un cycle sur deux. Les comparaisons sur k
+    // sont donc rangées dans des registres pendant le cycle creux (valides au cycle actif suivant),
+    // l'octet courant et le FCS sortent de registres à décalage : rien ne précède le CRC.
+    reg p_pre = 0, p_sfd = 0, p_dat = 0, p_fcs = 0;
+    always @(posedge clk) begin
+        p_pre <= k < 31;
+        p_sfd <= k == 31;
+        p_dat <= k < kf;
+        p_fcs <= k < kf16;
+    end
+    wire [1:0] dd = bcur[1:0];
+    always @(posedge clk) begin
+        gos <= {gos[1:0], go};
+        if (gos[2] != gos[1]) begin pend <= 1; tslot <= 0; bank <= gbank; ts0 <= gts; end
+        if (tx_en) begin
+            if (!act) begin
+                txen <= 0; txd <= 0;
+                if (gap != 0) gap <= gap - 1'b1;
+                else if (pend && !ten) begin         // flux inactif : au suivant
+                    if (tslot) begin pend <= 0; tx_hold <= 0; end else tslot <= 1;
+                end else if (pend && !tx_hold) tx_hold <= 1;          // d'abord retenir l'émetteur du processeur
+                else if (pend && txq_idle) begin act <= 1; cfg <= tslot ? tcfg1 : tcfg0; tctq <= tslot ? tctl1 : tctl0; k <= 0; crc <= 32'hFFFFFFFF; ni <= 0; nsi <= 12'hFD0; end
+                else if (!pend) tx_hold <= 0;
+            end else begin
+                k <= k + 1'b1;
+                txen <= 1;
+                if (p_pre) txd <= 2'b01;
+                else if (p_sfd) begin txd <= 2'b11; bcur <= bnext; ni <= 12'd1; nsi <= 12'hFD1; end
+                else if (p_dat) begin
+                    txd <= dd; crc <= crc2b(crc, dd);
+                    if (k[1:0] == 2'b11) begin bcur <= bnext; ni <= ni + 1'b1; nsi <= nsi + 1'b1; end
+                    else bcur <= bcur >> 2;
+                end
+                else if (p_fcs) begin txd <= ~crc[1:0]; crc <= crc >> 2; end
+                else begin
+                    txen <= 0; txd <= 0; act <= 0; gap <= 6'd48;
+                    n_txr <= n_txr + 1'b1;
+                    if (tslot) pend <= 0; else tslot <= 1;
+                end
+            end
+        end
+    end
+endmodule

@@ -1,0 +1,50 @@
+{
+  "kind": "driver",
+  "id": "openstagebox-lv1-sd8-1.0.1.1",
+  "name": "SD8 Control for Waves LV1",
+  "version": "1.0.1.1",
+  "host": "waves-lv1",
+  "platform": "windows",
+  "architecture": "x64",
+  "validated_lv1_versions": [
+    "16.5.267.371"
+  ],
+  "accepted_lv1_release": "16.5",
+  "mechanism": "bundle-copy",
+  "bundle": "SD8 Control.bundle",
+  "path": "drivers/waves-lv1/SD8 Control.bundle",
+  "vendor_device": "11,216",
+  "obsolete_bundles": [
+    "SD8 Espion.bundle"
+  ],
+  "blocking_processes": [
+    "eMotion LV1.exe",
+    "MixerCoreSG.exe"
+  ],
+  "minimum_manager_version": "0.9.0",
+  "build": {
+    "name": "SD8 Control",
+    "commit": "a9b2362",
+    "date": "2026-12-14"
+  },
+  "compatible_firmware": [
+    "1.1.1"
+  ],
+  "redistribution": "OpenStagebox module with original artwork. Contains no manufacturer or Waves file.",
+  "validation": "Same source code as the module loaded by LV1 16.5.267.371 on Windows 11 on 2026-12-14 with firmware 1.1.1 (attachment, gain, 48 V, clock). This file differs from it by the front panel drawing and icon, and has not been loaded by LV1 yet.",
+  "limitations": [
+    "Windows x64 only.",
+    "At 88.2 and 96 kHz, LV1 is not told that the SD8 has no audio."
+  ],
+  "files": {
+    "Contents/Resources/APPINFO/AppInfoSD8.yaml": "a39a74def2daa2ab2e48d9607a1228be893751abaf9c3f5e25c6a6627e311549",
+    "Contents/Resources/IOM_VERSION/1000": "2f0c4de8bfff339136867456e3d92e24ced4add3f7e976bd38997c5319302819",
+    "Contents/Resources/PNG_/sd8_inventory_icon.png": "ac43490461722f29cf4ae869659ab38f64728f00a2eb26fadba1991fb45c2641",
+    "Contents/Resources/Presets/DefaultPreset.xml": "8cf25b1451d2a8a05fcb5ed082108728d45d88da96d16fdd5232a316d2d2589e",
+    "Contents/Resources/REFLASH/IOBoxSendDelay.xml": "df26de172ab97321c03561dd76dee46680ad3ea40fea3187df9113db193c02f1",
+    "Contents/Resources/VDID/1000": "d44a494818328cdc4284031d52517f5964b8d8732be363528b12be428ee2c493",
+    "Contents/Resources/extensions.txt": "d41ba9d4d9fe3b1429abd83b6a47824a6da95012e9d261dc8fdcf4daf22daa87",
+    "Contents/Wfis/SD8.wfi": "0a59489efd0ac4332ef6977b23e0edc59714a59eeb641118d3e1c2fab54c7ffb",
+    "Contents/Win64/SD8 Control.dll": "a3f9b3cff24b5f74c1a83dd63869eb5169a675c38a2f024f965ad6c2a36dc1d8"
+  }
+}

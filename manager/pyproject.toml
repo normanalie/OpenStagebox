@@ -1,0 +1,25 @@
+[project]
+name = "openstagebox-manager"
+description = "Install, update and remove OpenStagebox components"
+requires-python = ">=3.11"
+dynamic = ["version"]
+dependencies = ["PySide6-Essentials", "hidapi"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyinstaller", "pillow"]
+
+[project.gui-scripts]
+openstagebox-manager = "openstagebox.app:main"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = { attr = "openstagebox.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

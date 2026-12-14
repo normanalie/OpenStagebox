@@ -1,0 +1,33 @@
+{
+  "id": "behringer-sd16",
+  "manufacturer": "Behringer",
+  "model": "SD16",
+  "enabled": false,
+  "backend": "sdx-usb-hid",
+  "usb_vid": "0x1397",
+  "product_pattern": "SD16 +(?P<major>[0-9A-F]{2})\\.(?P<minor>[0-9A-F]{2})",
+  "revisions": [
+    {
+      "id": "A",
+      "name": "Revision A (Xilinx FPGA)",
+      "supported": false,
+      "usb_pid": "0x00D5",
+      "fpga": "XC3S1400A",
+      "fpga_idcode": "0x02230093",
+      "factory_restore": false
+    },
+    {
+      "id": "B",
+      "name": "Revision B (Lattice FPGA)",
+      "supported": false,
+      "usb_pid": "0x00F5",
+      "fpga": "LFE5U-25F",
+      "fpga_idcode": "0x41111043",
+      "factory_restore": false
+    }
+  ],
+  "controller_versions": [],
+  "limitations": [
+    "Identified so that it can be refused: it shares its USB identifiers with the SD8. No OpenStagebox firmware exists for it. Identifiers come from the analysis of the update mode, not from a real unit."
+  ]
+}

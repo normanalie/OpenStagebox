@@ -1,0 +1,27 @@
+# Tests only. Nothing is released, deployed or uploaded.
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: python3 scripts/check_publication.py && python3 scripts/check_publication.py --history && python3 scripts/check_links.py
+      - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf mingw-w64
+      - run: make driver TARGET=waves-lv1
+      - run: make test-firmware CROSS=riscv64-unknown-elf-
+  manager:
+    strategy:
+      matrix: {os: [windows-latest, macos-latest]}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python -m pip install -r manager/scripts/requirements-build.txt
+      - run: python -m pytest -q
+        working-directory: manager
+        env: {PYTHONPATH: src, QT_QPA_PLATFORM: offscreen}

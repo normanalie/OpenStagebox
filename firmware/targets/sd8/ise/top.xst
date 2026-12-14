@@ -1,0 +1,9 @@
+run
+-ifn top.prj
+-ifmt mixed
+-ofn top
+-ofmt NGC
+-p xc3s1400a-4-ft256
+-top top
+-iobuf YES
+-equivalent_register_removal NO

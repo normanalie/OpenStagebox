@@ -1,0 +1,14 @@
+{
+  "id": "midas-dl8",
+  "manufacturer": "Midas",
+  "model": "DL8",
+  "enabled": false,
+  "backend": null,
+  "usb_vid": null,
+  "product_pattern": null,
+  "revisions": [],
+  "controller_versions": [],
+  "limitations": [
+    "Planned. Hardware identifiers and programming method are unknown."
+  ]
+}

@@ -1,0 +1,61 @@
+# Hardware checklist
+
+To complete on a real SD8 (revision A) with `OpenStagebox-Manager.exe` before calling a release validated. **No line
+has been run with the Manager yet.** Speakers off and microphones unplugged until section C. Each programming erases
+what the stagebox contains.
+
+Never connect an SD8 output to an input that has 48 V. Keep completed checklists private or remove the serial.
+
+Release: ______  SHA-256: ______  Windows: ______  LV1: ______  SD8 serial: ______  Date / tester: ______
+
+## A. Programming from Windows
+
+| # | Action | Expected | Result |
+|---|---|---|---|
+| A1 | SD8 on, **without** USB, then plug USB | not shown | |
+| A2 | SD8 switched on with USB | "SD8, revision A", controller 03.00 | |
+| A3 | Install firmware, check page, then Cancel | "Nothing was modified", SD8 still starts | |
+| A4 | Restore original firmware with the official 3.1 file | all blocks acknowledged; starts as a normal SD8 | |
+| A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | |
+| A6 | Unplug USB half-way through an installation | error, then recovery instructions | |
+| A7 | Power on again with USB and repeat A5 | starts normally | |
+| A8 | Two stageboxes in update mode | refused until one is selected | |
+
+Do A4 first: it proves the way back before anything else is changed. A6 is deliberate damage: run it only once A4
+and A5 have passed.
+
+## B. LV1 driver
+
+| # | Action | Expected | Result |
+|---|---|---|---|
+| B1 | Install the driver while LV1 is open | refused, nothing modified | |
+| B2 | Close LV1, install | 9 files verified | |
+| B3 | Start LV1, selector A1-8 | "Music Tribe > SD8", no "Incompatible devices" | |
+| B4 | Rebuilt public driver (original front-panel drawing): SHA-256 of the DLL noted, loaded by LV1, panel opened | device online; drawing, gain rings, 48 V buttons and meters aligned and working | |
+| B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | |
+| B6 | Complete installation from a factory SD8 | both components installed | |
+
+## C. Audio system (through LV1)
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| C1 | Inputs 1 to 8, one at a time | right channel only, no noise on others | |
+| C2 | Outputs 1 to 8, one at a time | right connector only | |
+| C3 | Gain on each input | 0 to 45 dB in 2.5 dB steps, level follows | |
+| C4 | 48 V on each input, measured with a meter, nothing else connected | about 48 V only where enabled; 0 V when disabled and after power-off | |
+| C5 | Clock: SD8 master, 44.1 and 48 kHz | locked, clean audio for 10 min | |
+| C6 | Clock: SD8 slave of another device, 44.1 and 48 kHz | locked, clean audio for 10 min | |
+| C7 | 88.2 and 96 kHz | no audio (known limit), returns at 48 kHz | |
+| C8 | Unplug and replug the network | audio returns, 48 V and gain as set in LV1 | |
+| C9 | Identify | port LEDs alternate | |
+| C10 | 4 hours of continuous audio | no dropout | |
+
+## D. Computer
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| D1 | Windows 10 x64 and a fresh Windows 11, standard user, network unplugged | opens, finds the SD8 | |
+| D2 | Display scaling at 100, 150 and 200 % | readable, nothing cut off | |
+| D3 | macOS: open the `.app`, A2 and A5 | same result as Windows | |
+
+Copy the results to [validation status](validation-status.md), with the exact build.
