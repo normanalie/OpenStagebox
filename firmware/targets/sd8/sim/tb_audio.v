@@ -4,14 +4,26 @@
 // à 3 vont à d'autres adresses (02:53:44:38:00:11 à 13, flux 8 à 10) : la réception les ignore.
 // Écrit audio_tx.txt (une trame émise par ligne, FCS compris) et audio_dac.txt (une ligne par
 // échantillon : compteur du maître, 8 entrées vues par l'émission, 8 sorties).
-// Taille des paquets : -DLG=0, 1 ou 2 pour 8, 16 ou 32 échantillons (16 par défaut) ; retard de
+// Taille des paquets : -DLG=0, 1 ou 2 pour 8, 16 ou 32 échantillons (16 par défaut), flux émis 0
+// et flux reçu ; -DLG1, -DLG2, -DLG3 pour les flux émis 1 à 3 (par défaut, comme LG). Retard de
 // lecture 48, ou 80 à 32 échantillons.
 `ifndef LG
 `define LG 1
 `endif
+`ifndef LG1
+`define LG1 `LG
+`endif
+`ifndef LG2
+`define LG2 `LG
+`endif
+`ifndef LG3
+`define LG3 `LG
+`endif
 module tb_audio;
     localparam [1:0] LG = `LG;
     localparam [7:0] FPP = LG == 0 ? 8'd8 : LG == 1 ? 8'd16 : 8'd32;
+    localparam [1:0] LG1 = `LG1, LG2 = `LG2, LG3 = `LG3;
+    function [7:0] fppof(input [1:0] g); fppof = g == 2'd0 ? 8'd8 : g == 2'd1 ? 8'd16 : 8'd32; endfunction
     localparam [6:0] LAT = LG == 2 ? 7'd80 : 7'd48;
     reg c16 = 0; always #31.25 c16 = ~c16;
     reg clk = 0; always #5 clk = ~clk;
@@ -84,9 +96,12 @@ module tb_audio;
         #2000;
         for (i = 0; i < 48; i = i + 1) hdr(0, i, h[i]);
         for (j = 1; j < 4; j = j + 1)
-            for (i = 0; i < 48; i = i + 1) hdr(j, i, i == 5 ? 8'h10 + j : i == 46 ? 8'd7 + j : h[i]);
+            for (i = 0; i < 48; i = i + 1)
+                hdr(j, i, i == 5 ? 8'h10 + j : i == 46 ? 8'd7 + j :
+                          i == 44 ? fppof(j == 1 ? LG1 : j == 2 ? LG2 : LG3) : h[i]);
         wr(1, 32'd5000);                                 // compteur du maître = st + 5000
-        wr(2, {22'b0, LG, 1'b0, LAT});                   // retard de lecture, taille des paquets
+        wr(2, {25'b0, LAT});                             // retard de lecture
+        wr(18, {16'b0, 6'b0, LG, LG3, LG2, LG1, LG});     // tailles : flux reçu 0, flux émis 0 à 3
         wr(3, 32'h12345678);
         wr(4, 32'h87ccbbaa);                             // flux reçu 0 : source ..aa:bb:cc, flux 7
         // 3 voies émises : entrée 0, silence, entrée 2 ; rangées dans les sorties 6, 4 et 1

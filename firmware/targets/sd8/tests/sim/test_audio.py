@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Vérifie le banc du chemin audio (sim/tb_audio.v) : format des paquets émis, puis signal
 retrouvé sur les sorties après rebouclage, et les flux émis 1 à 3.
-Usage : test_audio.py <dossier du banc> [échantillons par paquet : 8, 16 (défaut) ou 32]"""
+Usage : test_audio.py <dossier du banc> [échantillons par paquet : 8, 16 (défaut) ou 32 ; ou quatre
+valeurs séparées par des virgules, flux émis 0 à 3, le flux 0 donnant aussi la réception]"""
 import math
 import struct
 import sys
 import zlib
 
-FPP = int(sys.argv[2]) if len(sys.argv) > 2 else 16
+SIZES = [int(x) for x in sys.argv[2].split(',')] if len(sys.argv) > 2 else [16]
+SIZES = SIZES * 4 if len(SIZES) == 1 else SIZES
+FPP = SIZES[0]
 LAT, TOKEN, STREAM = 80 if FPP == 32 else 48, 0x12345678, 7
 TONE = [round(0x200000 * math.sin(2 * math.pi * i / 32)) >> 2 for i in range(32)]     # -24 dB
 
@@ -21,8 +24,12 @@ def main():
     checks.append(('CRC des %d paquets émis' % len(every), ok_crc and len(every) > 100))
     frames = [f for f in every if f[5] == 0x01]                                   # flux 0, rebouclé
     others = {k: [f for f in every if f[5] == 0x10 + k] for k in (1, 2, 3)}
-    checks.append(('paquets des flux 0 à 3 dans l\'ordre, un de chaque par période',
-                   [f[5] for f in every] == ([0x01, 0x11, 0x12, 0x13] * len(every))[:len(every)]))
+    # Tours de 8 dates : un flux part quand sa taille divise la date suivante, dans l'ordre 0 à 3.
+    t_of = lambda f: struct.unpack_from('<I', f, 40)[0]
+    end_of = lambda f: t_of(f) + SIZES[[0x01, 0x11, 0x12, 0x13].index(f[5])]
+    order = [(end_of(f), [0x01, 0x11, 0x12, 0x13].index(f[5])) for f in every]
+    checks.append(('paquets des flux 0 à 3 dans l\'ordre de leurs tours (tailles %s)' % SIZES,
+                   order == sorted(order) and len(set(order)) == len(order)))
     hdr = bytes.fromhex('025344380001001cd1aabbcc8908' '0105' '0300' '0110' '0100' '0100' '00' '00' '0000')
     ok_hdr = all(f[:28] == hdr and struct.unpack_from('<I', f, 28)[0] == TOKEN and f[32:40] == bytes(8)
                  and struct.unpack_from('<HH', f, 44) == (FPP, STREAM) and len(f) == 48 + 3 * 4 * FPP + 4 for f in frames)
@@ -53,18 +60,26 @@ def main():
             return [(k + 1) << 16] * FPP
         t = struct.unpack_from('<I', f, 40)[0]
         return [TONE[(t + j + phase) % 32] for j in range(FPP)]
+    def chan_k(k, f, n):
+        if k % 2:
+            return [(k + 1) << 16] * n
+        t = struct.unpack_from('<I', f, 40)[0]
+        return [TONE[(t + j + phase) % 32] for j in range(n)]
     for k, ins in ((1, [1]), (2, list(range(8))), (3, [3, 5])):
-        fl = others[k]
-        ok = 0 <= len(frames) - len(fl) <= 1 and phase is not None
-        for f0, f in zip(frames, fl):
+        fl, fk = others[k], SIZES[k]
+        span = (ts[-1] - ts[0]) if ts else 0
+        ok = phase is not None and abs(len(fl) * fk - len(frames) * FPP) <= max(fk, FPP)
+        tk = [struct.unpack_from('<I', f, 40)[0] for f in fl]
+        ok = ok and all(t % fk == 0 for t in tk) and all(b - a == fk for a, b in zip(tk, tk[1:]))
+        for f in fl:
             n = len(ins)
-            ok = ok and len(f) == 48 + 4 * FPP * n + 4 and f[6:28] == f0[6:28] and f[28:44] == f0[28:44] \
-                and struct.unpack_from('<HH', f, 44) == (FPP, STREAM + k)
+            ok = ok and len(f) == 48 + 4 * fk * n + 4 and f[6:28] == frames[0][6:28] and f[28:40] == frames[0][28:40] \
+                and struct.unpack_from('<HH', f, 44) == (fk, STREAM + k)
             if ok and f is not fl[0]:
-                s = struct.unpack('<%df' % (n * FPP), f[48:-4])
+                s = struct.unpack('<%df' % (n * fk), f[48:-4])
                 for c, inp in enumerate(ins):
-                    ok = ok and [round(v * (1 << 23)) for v in s[c * FPP:(c + 1) * FPP]] == chan(inp, f, c)
-        checks.append(('flux émis %d : %d voie(s) %s, date, en-tête, flux %d' % (k, len(ins), ins, STREAM + k), ok))
+                    ok = ok and [round(v * (1 << 23)) for v in s[c * fk:(c + 1) * fk]] == chan_k(inp, f, fk)
+        checks.append(('flux émis %d : %d voie(s) %s, %d éch., dates, en-tête, flux %d' % (k, len(ins), ins, fk, STREAM + k), ok))
 
     rows = [[int(x) for x in line.split()] for line in open(d + '/audio_dac.txt')]
     live = [r for r in rows if ts[2] + LAT + 8 <= r[0] < ts[2] + 1000]        # le rebouclage est coupé à 25 ms

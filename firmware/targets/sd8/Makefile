@@ -43,8 +43,17 @@ test-mac:
 	  grep -q '^OK' $(B)/sim/tb_mac_$$lw.log || exit 1; \
 	done
 
-# Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2).
-test-audio: test-audio-0 test-audio-1 test-audio-2
+# Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2), then with sizes mixed per stream
+# (stream 0 and reception at 16 or 8, the other transmitted streams at other sizes).
+test-audio: test-audio-0 test-audio-1 test-audio-2 test-audio-mix
+test-audio-mix:
+	@mkdir -p $(B)/audiomix1 $(B)/audiomix2
+	iverilog -g2005 -DSIM -DLG=1 -DLG1=2 -DLG2=0 -DLG3=2 -o $(B)/audiomix1/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix1 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix1 16,32,8,32
+	iverilog -g2005 -DSIM -DLG=0 -DLG1=2 -DLG2=2 -DLG3=2 -o $(B)/audiomix2/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix2 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix2 8,32,32,32
 test-audio-%:
 	@mkdir -p $(B)/audio$*
 	iverilog -g2005 -DSIM -DLG=$* -o $(B)/audio$*/tb.vvp sim/tb_audio.v rtl/audio/audio.v
