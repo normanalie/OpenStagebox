@@ -20,6 +20,11 @@ Limites assumées de la comparaison :
  - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
    Sur la carte, avec deux LV1, celle qui gère l'appareil le commande sans l'avoir pris, et
    l'invitée l'identifie (issue 6). check_non_owner le vérifie à part.
+ - deliberate difference (issue 9): a master answers set_master naming another device as it answers
+   set_master naming itself (switch scheduled, 0 while pending, 0x14 once done) and stays master until
+   announce_master; rate 0 means "rate unchanged". Seen on a commercial device, 2026-12-15. The reference
+   stood down at once and compared the rate, so LV1's repeated set_master(new, rate 0) got 0 forever.
+   check_handover tests the LV1 sequence.
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -29,6 +34,25 @@ import fake_d
 from fake_d import FakeD, BCAST
 
 fake_d.OWNER_ONLY = set()                  # écart voulu, voir plus haut
+_clk_set_master = FakeD.clk_set_master
+
+
+def clk_set_master(self, src, b, now):
+    """Deliberate difference, see above (issue 9)."""
+    m, _, _, rate, _ = struct.unpack_from('<6sBBII', b)
+    if m != self.mac and self.is_master:
+        if self.trans[0] == 2:
+            return self.status(fake_d.OK)
+        if self.trans[0] == 1:
+            return self.status(fake_d.E_BUSY)
+        self.schedule_switch(now)
+        return self.status(fake_d.OK)
+    if m != self.mac and not rate and self.master and self.master[0] == m:
+        return self.status(fake_d.E_BUSY)
+    return _clk_set_master(self, src, b, now)
+
+
+FakeD.clk_set_master = fake_d.HANDLERS[(fake_d.S_CLOCK, 0x20)] = clk_set_master
 
 C1, C2 = bytes.fromhex('0a0000000001'), bytes.fromhex('0a0000000002')
 MASTERS = [bytes.fromhex('001cd1aa0001'), bytes.fromhex('001cd1aa0002')]
@@ -461,6 +485,65 @@ def check_non_owner(bench, identity, mac):
     return ok
 
 
+def check_handover(bench, identity, mac):
+    """Issue 9: LV1 moves the master away from the device. It sends the old master
+    set_master(Y, class 1, prio 4, rate 0, enable 0) about 5 times a second until 0x14, and only then
+    announce_master(Y). Seen on a commercial device (2026-12-15): the old master schedules a switch (beacon
+    transition state 2 with its date, then 1), answers 0 while it is pending and 0x14 after, and keeps its
+    beacons until announce_master(Y). Rate 0 means "unchanged". As a slave of another master, the same
+    set_master(Y, rate 0) gets 0 (it follows Y) then 0x14, and the rate is kept."""
+    Y, OTHER = MASTERS[0], MASTERS[1]
+    def q(svc, op, body):
+        return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
+    def clock(m, cls, prio, rate, enable):
+        return struct.pack('<6sBBII', m, cls, prio, rate, enable)
+
+    def play(first):
+        """announce_master(first), then a tick every 10 ms; set_master(Y, rate 0, enable 0) every 200 ms
+        from 200 to 1000 ms, announce_master(Y) at 1100 ms, then 300 ms more."""
+        cmds, kinds = ['H 480 10 ' + q(2, 0x11, first)], ['first']
+        for ms in range(20, 1410, 10):
+            if ms % 200 == 0 and ms <= 1000:
+                cmds.append('H %d %d %s' % (48 * ms, ms, q(2, 0x20, clock(Y, 1, 4, 0, 0)))); kinds.append('set')
+            elif ms == 1100:
+                cmds.append('H %d %d %s' % (48 * ms, ms, q(2, 0x11, clock(Y, 1, 3, 48000, 0)))); kinds.append('announce')
+            else:
+                cmds.append('T %d %d' % (48 * ms, ms)); kinds.append('after' if ms > 1100 else 'tick')
+        got = run_bench(bench, cmds, (identity, mac.hex()))
+        frames = [[bytes.fromhex(x[2:]) for x in g if x[0] == 'F'] for g in got]
+        sets = [struct.unpack_from('<I', r[0], 36)[0] if r else None for k, g in zip(kinds, frames) if k == 'set'
+                for r in [[f for f in g if f[:6] == C1]]]
+        def beacons(which):
+            out = []
+            for k, g in zip(kinds, frames):
+                for f in g if k in which else ():
+                    o = 18 if f[12:14] == b'\x81\x00' else 14
+                    if f[:6] == BCAST and len(f) >= o + 70 and f[o + 6] == 9 and f[o + 10] == 0x01:
+                        out.append(struct.unpack_from('<I', f, o + 62)[0])
+            return out
+        rates = [x for g in got[1:] for x in g if x[0] == 'R']
+        return sets, rates, beacons(('set', 'tick')), beacons(('announce', 'after'))
+
+    def show(sets):
+        return '[%s]' % ', '.join('-' if x is None else hex(x) for x in sets)
+
+    # 1. Master: 0 while the switch is pending, then 0x14; beacons until announce_master(Y).
+    sets, rates, during, after = play(clock(mac, 1, 2, 48000, 0))
+    n0 = sets.index(0x14) if 0x14 in sets else len(sets)
+    ok1 = 1 <= n0 < len(sets) and sets == [0] * n0 + [0x14] * (len(sets) - n0) and not rates \
+        and 2 in during and during[-1] == 1 and not after
+    print('%s : maître cédé à un autre appareil (SD8 maître) %s : réponses %s, débit %s, balises %d avant '
+          'announce_master(Y) (états %s), %d après' % (identity, 'conforme' if ok1 else 'FAUX', show(sets),
+                                                     'changé %s' % rates if rates else 'gardé', len(during),
+                                                     sorted(set(during)), len(after)))
+    # 2. Slave of another master: 0 (it now follows Y), then 0x14.
+    sets, rates, _, _ = play(clock(OTHER, 1, 3, 48000, 0))
+    ok2 = sets == [0] + [0x14] * (len(sets) - 1) and not rates
+    print('%s : maître cédé à un autre appareil (SD8 esclave) %s : réponses %s, débit %s' % (
+        identity, 'conforme' if ok2 else 'FAUX', show(sets), 'changé %s' % rates if rates else 'gardé'))
+    return ok1 and ok2
+
+
 def check_reflash(bench, identity, mac):
     """Mise à jour par LV1 (directives § 5) : toute opération du service 4 autre que get_version
     reçoit l'erreur 0x27, sans rien d'autre ; get_version marche toujours après."""
@@ -525,6 +608,7 @@ def main():
             sys.exit(1)
     ok = check_iox(bench, s.mac) if identity == 'IOX' else check_sd8(bench, s.mac) if identity == 'SD8' else True
     ok = check_non_owner(bench, identity, s.mac) and ok
+    ok = check_handover(bench, identity, s.mac) and ok
     print('identité %s, graine %d : %d commandes, %d trames émises identiques à la référence%s' % (
         identity, seed, len(s.cmds), frames, ' (%d réponses firmware vérifiées à part)' % s.skipped_fw if s.skipped_fw else ''))
     sys.exit(0 if ok and frames else 1)
