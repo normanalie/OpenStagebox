@@ -17,6 +17,9 @@ Limites assumées de la comparaison :
    firmware et ce qui est propre au SD8 sont vérifiés à part, le tunnel par test_tunnel.py ;
  - IOX et SD8 utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
    la carte : le mode IOX doit être l'IOX d'avant à l'adresse près.
+ - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
+   Sur la carte, avec deux LV1, celle qui gère l'appareil le commande sans l'avoir pris, et
+   l'invitée l'identifie (issue 6). check_non_owner le vérifie à part.
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -24,6 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, '..', '..', '..', 'third_party', 'WavesProtocol'))
 import fake_d
 from fake_d import FakeD, BCAST
+
+fake_d.OWNER_ONLY = set()                  # écart voulu, voir plus haut
 
 C1, C2 = bytes.fromhex('0a0000000001'), bytes.fromhex('0a0000000002')
 MASTERS = [bytes.fromhex('001cd1aa0001'), bytes.fromhex('001cd1aa0002')]
@@ -425,6 +430,24 @@ def check_iox(bench, mac):
     return ok and ok2 and ok3 and ok4 and ok5 and ok6 and check_reflash(bench, 'IOX', mac)
 
 
+def check_non_owner(bench, identity, mac):
+    """Issue 6 : C1 prend l'appareil, puis C2, qui ne l'a pas pris, l'identifie, lit son horloge et lui
+    envoie une configuration. Tout est accepté ; une nouvelle prise par C2 reste
+    refusée (0x17) et la présence ne dit « à toi » qu'à C1."""
+    def q(src, svc, op, body=b'', dst=mac):
+        return (dst + src + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
+    cfg = struct.pack('<III6sH16sIHH', 2, TOKENS[0], 48000, MASTERS[0], 9, bytes(16), 1, 0, 0)
+    cmds = [q(C1, 0, 0x05), q(C2, 0, 0x08, struct.pack('<I', 1)), q(C2, 2, 0x12), q(C2, 1, 0x1e, cfg),
+            q(C2, 1, 0x17, struct.pack('<II', 0, 4)), q(C2, 0, 0x05), q(C1, 0, 0x06, dst=BCAST), q(C2, 0, 0x06, dst=BCAST)]
+    got = run_bench(bench, ['H 0 %d %s' % (i, c) for i, c in enumerate(cmds)], (identity, mac.hex()))
+    st = [struct.unpack_from('<I', bytes.fromhex(g[0][2:]), 36)[0] if g else None for g in got]
+    ours = [struct.unpack_from('<I', bytes.fromhex(g[0][2:]), 40)[0] if g else None for g in got[6:8]]
+    ok = st[:5] == [0, 0, 0, 0, 0] and st[5] == 0x17 and ours == [1, 0]
+    print('%s : requêtes d\'un contrôleur qui ne l\'a pas pris (état, horloge, configuration, état des flux) %s' % (
+        identity, 'acceptées' if ok else 'FAUSSES %s %s' % ([hex(x) if x is not None else x for x in st], ours)))
+    return ok
+
+
 def check_reflash(bench, identity, mac):
     """Mise à jour par LV1 (directives § 5) : toute opération du service 4 autre que get_version
     reçoit l'erreur 0x27, sans rien d'autre ; get_version marche toujours après."""
@@ -488,6 +511,7 @@ def main():
             for x in g:   print('  obtenu  : ' + describe(x))
             sys.exit(1)
     ok = check_iox(bench, s.mac) if identity == 'IOX' else check_sd8(bench, s.mac) if identity == 'SD8' else True
+    ok = check_non_owner(bench, identity, s.mac) and ok
     print('identité %s, graine %d : %d commandes, %d trames émises identiques à la référence%s' % (
         identity, seed, len(s.cmds), frames, ' (%d réponses firmware vérifiées à part)' % s.skipped_fw if s.skipped_fw else ''))
     sys.exit(0 if ok and frames else 1)

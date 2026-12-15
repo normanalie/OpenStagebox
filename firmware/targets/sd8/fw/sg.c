@@ -4,7 +4,7 @@
 #include "identity.h"
 #include "util.h"
 
-enum { OK = 0, E_BUSY = 0x14, E_NOT_OWNER = 0x16, E_CLAIMED = 0x17, E_SAME_CONFIG = 0x25, E_REFUSED = 0x27 };
+enum { OK = 0, E_BUSY = 0x14, E_CLAIMED = 0x17, E_SAME_CONFIG = 0x25, E_REFUSED = 0x27 };
 enum { S_DEV = 0, S_STREAM = 1, S_CLOCK = 2, S_FW = 4, S_IOC = 6, S_SYNC = 9, S_DISC = 10, S_16 = 16 };
 
 #define SYNC_EXCHANGES     10
@@ -338,13 +338,6 @@ static int has_service(const sg_t *s, unsigned svc)
 {
     for (unsigned i = 0; i < s->id->nservices; i++) if (s->id->services[i] == svc) return 1;
     return 0;
-}
-
-static int owner_only(unsigned svc, unsigned op)
-{
-    return (svc == S_DEV && op == 0x08) ||
-           (svc == S_STREAM && (op == 0x14 || op == 0x17 || op == 0x18 || op == 0x1c || op == 0x1e)) ||
-           (svc == S_CLOCK && (op == 0x11 || op == 0x12 || op == 0x20));
 }
 
 static const uint8_t CAPS[] = {       /* stream.get_caps du DiGiGrid D ; les comptes d'E/S sont remplacés */
@@ -899,10 +892,8 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
         }
         return;
     }
-    if (owner_only(sp, op) && s->has_owner && memcmp(src, s->owner, 6) != 0) {
-        reply_status(s, src, p, E_NOT_OWNER);
-        return;
-    }
+    /* Pas de requête réservée au propriétaire : avec plusieurs LV1, celle qui gère le SD8 le commande
+     * (horloge, configuration, état) sans l'avoir pris, et l'invitée l'identifie (issue 6). */
     request(s, src, p, sp, op, p + HDR, plen - HDR, st, ms);
 }
 
