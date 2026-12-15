@@ -39,6 +39,8 @@ commercial SoundGrid stagebox.
 | Continuous operation for hours | **Pending** | |
 | Second SD8, several on one network | **Pending** | |
 | Two LV1 systems sharing one SD8 | **Hardware**, fails with 1.1.1 | requests from the LV1 that did not claim the SD8 get `0x16`: ID from the guest does nothing, a management transfer keeps the old routing, making the SD8 clock master from the managing LV1 leaves no master |
+| Stream limits announced in `get_caps` | **Hardware** | test image limited to 1 × 1, LV1 16.5, 2026-12-15: LV1 never asked for a second stream; the extra link was not created and no message was shown |
+| Packet size per stream (8, 16 or 32 samples) | **Hardware**, partly | test image with 2 × 2 streams, LV1 16.5 at server buffer 80 with Reaper, 2026-12-15: 16 samples to the server and 32 to the computer driver at the same time, 16 received, audio on both. 8 samples, four streams each way and two LV1 systems at different buffers: **Simulated** only |
 | Requests accepted from a controller that did not claim the SD8 | **Hardware** | firmware build 9850050 (branch `issue-6-owner`), two LV1 16.5 systems at the same server buffer, 2026-12-15: hardware checklist E1 to E6 pass (ID from both, management transfer with audio in both, clock master and slave to a commercial SoundGrid device, no claim while owned). Different server buffers not tried |
 
 Automated firmware tests (`make test`) run the control plane against the WavesProtocol reference, the tunnel against the

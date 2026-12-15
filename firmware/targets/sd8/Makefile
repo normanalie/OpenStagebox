@@ -25,9 +25,10 @@ test-preamp:
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/preamptest tests/host/preamptest.c $(HOSTFW)
 	$(PYTHON) tests/host/test_preamp.py $(B)/host/preamptest
 
+# Programmation du bloc audio aux limites matérielles (4 x 4), au-delà des 2 x 2 annoncés.
 test-audioprog:
 	@mkdir -p $(B)/host
-	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=4 -DSG_MAX_RX=4 -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
 	$(PYTHON) tests/host/test_audioprog.py $(B)/host/audioprog
 
 test-servo:

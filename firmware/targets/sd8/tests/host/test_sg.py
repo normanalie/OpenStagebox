@@ -154,7 +154,7 @@ FakeD.__init__ = init
 # chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
 # ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
 # SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
-MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 4)), int(os.environ.get('SG_MAX_RX', 4))
+MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 2)), int(os.environ.get('SG_MAX_RX', 2))
 SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
 
 

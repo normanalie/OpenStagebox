@@ -6,11 +6,11 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 
 - **44.1 and 48 kHz only.** At 88.2 and 96 kHz no audio passes, but **LV1 still shows the SD8 as connected, without a
   warning**.
-- Four destinations at most can receive audio from the SD8, and it can receive from four sources, each stream with up to
-  8 channels. The SD8 announces these limits to LV1. When a patch needs one stream more, **LV1 does not create that
+- Two destinations at most can receive audio from the SD8, and it can receive from two sources, each stream with up to
+  8 channels. (The hardware can do four each way; this is not tried on hardware yet.) The SD8 announces these limits to LV1. When a patch needs one stream more, **LV1 does not create that
   link and shows no message**: the link is missing from the routing view and the audio does not arrive (observed with a
-  test image limited to one stream each way). (Firmware 1.1.1 as released sends to two destinations only and accepts
-  the extra streams silently.)
+  test image limited to one stream each way). (Firmware 1.1.1 as released sends to two destinations, takes four sources, and
+  accepts the extra streams silently.)
 - Each stream can have 8, 16 or 32 samples per packet. LV1 derives the size of the streams to and from its server from
   the Server Network Buffer: 40 or 56 give 8 samples, 80 or 112 give 16, 160 or 224 give 32 (measured with one server).
   The SoundGrid driver of a computer always uses 32. (Firmware 1.1.1 as released only takes 16: set the buffer to 80 or

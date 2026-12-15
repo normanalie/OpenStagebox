@@ -26,11 +26,14 @@
  * résultat dans la réponse à set_config vaut SG_STREAM_REFUSED et stream.get_caps annonce ces
  * limites. */
 #define SG_HW_TX      4             /* emplacements d'émission du bloc audio */
-#ifndef SG_MAX_TX                   /* plus bas pour un essai : make ... FWDEFS=-DSG_MAX_TX=1 */
-#define SG_MAX_TX     SG_HW_TX
+/* Annoncés à LV1 : 2 flux dans chaque sens, la configuration essayée sur la carte. Le bloc audio
+ * en émet jusqu'à 4 ; passer à 4 x 4 attend les essais sur carte (issue de suite de l'issue 1).
+ * Autre valeur pour un essai : make ... FWDEFS="-DSG_MAX_TX=4 -DSG_MAX_RX=4". */
+#ifndef SG_MAX_TX
+#define SG_MAX_TX     2
 #endif
 #ifndef SG_MAX_RX
-#define SG_MAX_RX     4
+#define SG_MAX_RX     2
 #endif
 #if SG_MAX_TX < 1 || SG_MAX_TX > SG_HW_TX || SG_MAX_RX < 1 || SG_MAX_RX > 4
 #error "SG_MAX_TX vaut 1 à SG_HW_TX, SG_MAX_RX 1 à 4"

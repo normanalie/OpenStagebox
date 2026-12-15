@@ -86,7 +86,7 @@ def main():
         for ident, io in (('SD8', (8, 8)), ('IOX', (12, 10))):
             c = bench(prog, [caps], ident)[0][0][36:]
             rates = [struct.unpack_from('<IIHHHH', c, 36 + 16 * i) for i in range(n)]
-            ok = struct.unpack_from('<6H', c, 8) == (4, 4, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == n and len(c) == 36 + 16 * n \
+            ok = struct.unpack_from('<6H', c, 8) == (2, 2, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == n and len(c) == 36 + 16 * n \
                 and rates == [(1, r, 0, io[0], 0, io[1]) for r in (44100, 48000, 88200, 96000)[:n]]
             print('get_caps %s, %d fréquences : %s' % (ident, n, 'conforme' if ok else 'FAUX ' + c.hex()))
             if not ok:

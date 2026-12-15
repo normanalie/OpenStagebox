@@ -48,8 +48,9 @@ flowchart TB
 
 ### Audio block
 
-Limits: 4 received streams, 4 transmitted streams of up to 8 channels (`SG_MAX_TX`, `SG_MAX_RX` in `fw/sg.h`; a test
-image can lower them with `FWDEFS="-DSG_MAX_TX=1 -DSG_MAX_RX=1"`). Each stream has 8, 16 or 32 samples per packet,
+Limits: the audio block can transmit 4 streams and receive 4, each of up to 8 channels. The firmware announces and
+accepts 2 each way (`SG_MAX_TX`, `SG_MAX_RX` in `fw/sg.h`), the configuration tried on hardware; a test image can set
+other values with `FWDEFS="-DSG_MAX_TX=4 -DSG_MAX_RX=4"`. Each stream has 8, 16 or 32 samples per packet,
 set per stream in register 18 of the audio block. One rule in `fw/sg.c` decides which streams of a configuration are
 programmed, and the same rule gives the per-stream results of `stream.set_config`. The transmit buffer keeps the last
 64 samples of each input. Every 8 samples, each active stream whose packet is complete is sent; a round that comes

@@ -107,8 +107,8 @@ At 48 kHz and 16 samples per packet this makes 3,000 packets per second and per 
 
 | Hardware limit | Value |
 |---|---|
-| Streams sent | 4, up to 8 channels each |
-| Streams received | 4 |
+| Streams sent | 2 announced (the audio block can send 4), up to 8 channels each |
+| Streams received | 2 announced (the audio block can receive 4) |
 | Samples per packet | 8, 16 or 32, chosen per stream; a stream with another size is ignored |
 
 A stream that the hardware will not take gets the result `0x27` in the reply to `stream.set_config`, instead of 0: a
@@ -159,8 +159,8 @@ inputs and outputs: on the commercial device it describes, both are 4, which mad
 
 | Offset | Meaning | Firmware sends |
 |---:|---|---|
-| 8 | maximum streams sent (LV1: TX bundles) | 4 |
-| 10 | maximum streams received (LV1: RX bundles) | 4 |
+| 8 | maximum streams sent (LV1: TX bundles) | 2 (`SG_MAX_TX`) |
+| 10 | maximum streams received (LV1: RX bundles) | 2 (`SG_MAX_RX`) |
 | 12, 14 | samples per packet sent, minimum and maximum | 8, 32 |
 | 16, 18 | samples per packet received, minimum and maximum | 8, 32 |
 | 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
