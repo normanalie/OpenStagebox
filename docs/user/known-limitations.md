@@ -7,13 +7,19 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 - **44.1 and 48 kHz only.** At 88.2 and 96 kHz no audio passes, but **LV1 still shows the SD8 as connected, without a
   warning**.
 - Four destinations at most can receive audio from the SD8, and it can receive from four sources, each stream with up to
-  8 channels. The SD8 announces these limits to LV1 and refuses the extra streams. How LV1 shows the refusal has not been
-  observed yet. (Firmware 1.1.1 as released sends to two destinations only and accepts the extra streams silently.)
-- **Set the Server Network Buffer of the LV1 server to 80 or 112** (System Inventory, server menu). The SD8 only takes
-  16 samples per packet, and LV1 derives the packet size from that setting: 40 or 56 give 8 samples, 80 or 112 give 16,
-  160 or 224 give 32 (measured with one server). At the other settings the SD8 passes no audio and **LV1 shows no
-  warning**, although the SD8 announces 16 as its only size and refuses the streams: everything stays green, the meters
-  freeze and the server load drops to zero.
+  8 channels. The SD8 announces these limits to LV1. When a patch needs one stream more, **LV1 does not create that
+  link and shows no message**: the link is missing from the routing view and the audio does not arrive (observed with a
+  test image limited to one stream each way). (Firmware 1.1.1 as released sends to two destinations only and accepts
+  the extra streams silently.)
+- Each stream can have 8, 16 or 32 samples per packet. LV1 derives the size of the streams to and from its server from
+  the Server Network Buffer: 40 or 56 give 8 samples, 80 or 112 give 16, 160 or 224 give 32 (measured with one server).
+  The SoundGrid driver of a computer always uses 32. (Firmware 1.1.1 as released only takes 16: set the buffer to 80 or
+  112.)
+- **Changing the Server Network Buffer while the SD8 is linked can corrupt the server mix.** At each change the SD8
+  stops sending for about 220 ms and restarts at a random time, up to 80 packets late or early. LV1 then shows some SD8
+  channels clipping, and the master output of the server sometimes sticks to a constant value until LV1 is restarted.
+  Cut the amplifiers before changing this setting. Tracked in
+  [issue 5](https://github.com/normanalie/OpenStagebox/issues/5).
 - The quality of the recovered clock has not been measured, and no test of several hours has been done.
 - The SD8 as clock slave was tested with one commercial SoundGrid device. A computer as clock master is not expected to
   work well.
