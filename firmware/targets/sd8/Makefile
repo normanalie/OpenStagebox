@@ -92,6 +92,8 @@ test-sg:
 	@for id in D IOX SD8; do \
 	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest $$id $$s || exit 1; done; \
 	done
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=1 -DSG_MAX_RX=1 -o $(B)/host/sgtest_1x1 tests/host/sgtest.c $(HOSTFW) -lm
+	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 SD8 $$s || exit 1; done
 
 # 0x53 tunnel against sim_tunnel, the simulated SD8 of the LV1 driver harness; 2 and 4 sample rates.
 test-tunnel:

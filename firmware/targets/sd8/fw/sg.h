@@ -26,8 +26,16 @@
  * premier flux). Un flux hors limites n'est pas programmé ; avec hw_limits (identity.h), son
  * résultat dans la réponse à set_config vaut SG_STREAM_REFUSED et stream.get_caps annonce ces
  * limites. */
-#define SG_MAX_TX     4
+#define SG_HW_TX      4             /* emplacements d'émission du bloc audio */
+#ifndef SG_MAX_TX                   /* plus bas pour un essai : make ... FWDEFS=-DSG_MAX_TX=1 */
+#define SG_MAX_TX     SG_HW_TX
+#endif
+#ifndef SG_MAX_RX
 #define SG_MAX_RX     4
+#endif
+#if SG_MAX_TX < 1 || SG_MAX_TX > SG_HW_TX || SG_MAX_RX < 1 || SG_MAX_RX > 4
+#error "SG_MAX_TX vaut 1 à SG_HW_TX, SG_MAX_RX 1 à 4"
+#endif
 #define SG_MAX_CH     8
 #define SG_STREAM_REFUSED 0x27      /* code choisi par nous : la réaction de LV1 n'est pas connue */
 

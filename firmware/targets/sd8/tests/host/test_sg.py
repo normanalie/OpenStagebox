@@ -152,8 +152,10 @@ FakeD.__init__ = init
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
 # réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : celle du
 # premier flux, si elle vaut 8, 16 ou 32. Même règle que fw/sg.c (cfg_fpp, tx_accepted,
-# rx_accepted), écrite ici indépendamment.
-MAX_TX, MAX_RX, SIZES, MAX_CH, REFUSED = 4, 4, (8, 16, 32), 8, 0x27
+# rx_accepted), écrite ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
+# SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
+MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 4)), int(os.environ.get('SG_MAX_RX', 4))
+SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
 
 
 def limited_caps(inputs, outputs):
@@ -514,7 +516,7 @@ def check_reflash(bench, identity, mac):
 
 def check_sd8(bench, mac):
     """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités : 4 flux émis et reçus de 8 à 32 échantillons, 8 x 8
+    1.1.1), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
     voies à chaque fréquence."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
@@ -530,13 +532,13 @@ def check_sd8(bench, mac):
     ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
-    ok2 = struct.unpack_from('<6H', c, 8) == (4, 4, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
+    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
         all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i) == (1, r, 0, 8, 0, 8) for i, r in enumerate((44100, 48000, 88200, 96000)))
     ok3 = all(b == struct.pack('<IIHH', 0, pid, 0, sub) for b, (pid, sub) in zip(body[2:6], ((0x0a, 1), (0x0a, 4), (0x09, 1), (0x0a, 6))))
     ok4 = body[6][8:16] == struct.pack('<I', 4) + b'SD8 '
     print('SD8 : réponse firmware %s (vendeur %d, appareil %d, version %d.%d.%d)' % (
         'conforme' if ok1 else 'FAUSSE', words[2], words[3], 1, f[8], f[9]))
-    print('SD8 : capacités 4 x 4 flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (
+    print('SD8 : capacités %d x %d flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (MAX_TX, MAX_RX, 
         'conformes' if ok2 else 'FAUSSES', 'oui' if ok3 else 'NON', 'conforme' if ok4 else 'FAUX'))
     return ok1 and ok2 and ok3 and ok4 and check_reflash(bench, 'SD8', mac)
 

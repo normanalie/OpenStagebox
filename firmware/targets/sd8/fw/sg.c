@@ -984,7 +984,7 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
     static const uint8_t sghdr[14] = { 0x01,0x05,0x03,0x00,0x01,0x10,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x00 };
     struct cfg_it it; const uint8_t *e; unsigned n, ntx = 0, nrx = 0;
     sg_audio_reg(0, 0);                                   /* réception coupée */
-    for (unsigned i = 0; i < SG_MAX_TX; i++) sg_audio_reg(8 + i, 0);   /* émission coupée */
+    for (unsigned i = 0; i < SG_HW_TX; i++) sg_audio_reg(8 + i, 0);   /* émission coupée */
     for (unsigned i = 4; i < 8; i++) sg_audio_reg(i, 0);
     if (!s->running || s->running != s->token || s->rate > 50000) {
         sg_audio_reg(0, test << 8);

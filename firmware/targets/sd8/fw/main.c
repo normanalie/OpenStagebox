@@ -93,7 +93,7 @@ static void audio_follow(const sg_t *s)
     if (!done || s->running != k_run || s->token != k_tok || s->rate != k_rate || role != k_role || test != k_test) {
         if (done && role != k_role) mcu_pause();         /* la PLL se recale : sortie coupée le temps qu'elle verrouille */
         /* tout couper, puis laisser finir le paquet en cours (1 ms) avant de réécrire les tables */
-        AUD(0) = 0; for (unsigned i = 0; i < SG_MAX_TX; i++) AUD(8 + i) = 0;
+        AUD(0) = 0; for (unsigned i = 0; i < SG_HW_TX; i++) AUD(8 + i) = 0;
         for (uint32_t t0 = R_MS; R_MS - t0 < 2; ) ;
         done = 1; k_run = s->running; k_tok = s->token; k_rate = s->rate; k_role = role; k_test = test;
         unsigned r = sg_audio_program(s, test);
