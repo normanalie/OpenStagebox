@@ -14,6 +14,9 @@ Scénarios (docs/developer/firmware-architecture.md) :
   erreur    sélecteur sur A9-16 : rien sur le réseau, message sur la console
   muet      le MCU n'écrit jamais 0x0E : erreur au bout du délai
   sans-dna  Device DNA illisible : erreur, jamais d'émission
+  bascule   SD8 maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
+            audio de la première continuent sans trou jusqu'à la date de bascule rendue par
+            activate_config, le premier paquet de la seconde porte exactement cette date
 
 Les réponses émises sur le fil doivent être celles du même firmware compilé pour l'hôte
 (tests/host/sgtest.c, même identité, même adresse), lui-même comparé à la référence par test_sg.py.
@@ -39,7 +42,9 @@ SCENARIOS = {
     'erreur': ('-DSEL_POS=1 -DTAIL_NS=3000000', None, None),
     'muet': ('-DSEL_POS=-1 -DBOOT_NS=8000000 -DTAIL_NS=3000000', None, None),
     'sans-dna': ('-DSEL_POS=0 -DSIM_DNA_ABSENT=1 -DTAIL_NS=3000000', None, None),
+    'bascule': ('-DSEL_POS=0 -DTAIL_NS=3000000', 'SD8', 0x38),
 }
+PAUSE = object()                         # dans la liste des trames : pause (dixièmes de ms)
 
 
 def dna_mac(mode_byte):
@@ -55,6 +60,8 @@ def frames(sc):
     """(nom, trame, réponse attendue ?)"""
     _, ident, mb = SCENARIOS[sc]
     mac = dna_mac(mb or 0x38)
+    if sc == 'bascule':
+        return switch_frames(mac), mac
 
     def req(svc, op, body=b'', dst=mac, cookie=0):
         return dst + C1 + SG + hdr(svc, 0x64 + svc, op, 0x02, cookie) + body
@@ -92,9 +99,98 @@ def frames(sc):
     return f, mac
 
 
+# ---------------------------------------------------------------- scénario bascule (issue 5)
+SERV, PC = bytes.fromhex('0a00000a0b0c'), bytes.fromhex('0a00000a0b0d')
+TA, TB = 0x11110001, 0x22220002
+FPP = 16
+
+
+def cfg_body(token, txs, rxs):
+    def tx(dst, idx, stream, chans):
+        e = dst + struct.pack('<HHHHHHH', idx, stream, 0, FPP, 0x40, 0, len(chans)) + struct.pack('<%dH' % len(chans), *chans)
+        return e + bytes(-len(e) % 4)
+
+    def rx(src, stream, pairs):
+        return src + struct.pack('<HHHHH', stream, 0, FPP, 0x20, len(pairs)) + b''.join(struct.pack('<HH', a, b) for a, b in pairs)
+    return struct.pack('<II', 1, token) + bytes(32) + struct.pack('<HH', len(txs), len(rxs)) + \
+        b''.join(tx(*t) for t in txs) + b''.join(rx(*r) for r in rxs)
+
+
+# Destination -> (flux distant, voies) pour chaque configuration : mêmes liens, nouveau jeton,
+# autres numéros de flux et autres voies, comme LV1 quand le tampon réseau du serveur change.
+SWITCH_CFG = {
+    TA: {SERV: (1, [0, 1, 2, 3, 4, 5, 6, 7]), PC: (3, [0, 1])},
+    TB: {SERV: (4, [0, 1, 2, 3]), PC: (6, [2, 3])},
+}
+
+
+def switch_frames(mac):
+    def req(svc, op, body, cookie):
+        return mac + C1 + SG + hdr(svc, 0x64 + svc, op, 0x02, cookie) + body
+
+    def cfg(token, cookie):
+        c = SWITCH_CFG[token]
+        txs = [(SERV, 0) + c[SERV], (PC, 1) + c[PC]]
+        return req(1, 0x1e, cfg_body(token, [(d, i, st, ch) for d, i, st, ch in txs], [(SERV, 2, [(0xF00, 0), (0xF01, 1)])]), cookie)
+    return [
+        ('annonce : nous sommes maître', req(2, 0x11, struct.pack('<6sBBII', mac, 1, 2, 48000, 1), 1), True),
+        ('set_config A', cfg(TA, 2), True),
+        ('activate_config A', req(1, 0x1c, struct.pack('<IH', TA, 0), 3), True),
+        ('pause', PAUSE, 250),
+        ('set_config B, A en cours', cfg(TB, 4), True),
+        ('activate_config B', req(1, 0x1c, struct.pack('<IH', TB, 0), 5), True),
+        ('pause', PAUSE, 250),
+    ]
+
+
+def check_switch(got, mac):
+    """Paquets audio de chaque flux autour des deux bascules."""
+    errors, acts, audio = [], {}, {}
+    for f in got:
+        p = f[14:]
+        if f[12:14] != SG or len(p) < 30:
+            continue
+        if f[6:12] == mac and p[10] == 0x1c and p[11] & 0x80:
+            acts[struct.unpack_from('<Q', p, 14)[0]] = struct.unpack_from('<I', p, 26)[0]
+        elif p[6:8] == b'\x01\x00' and p[8:10] == b'\x01\x00' and p[10] == 0 and len(f) >= 48:
+            tok, date = struct.unpack_from('<II', f, 28)[0], struct.unpack_from('<I', f, 40)[0]
+            fpp, stream = struct.unpack_from('<HH', f, 44)
+            audio.setdefault(f[:6], []).append((tok, date, fpp, stream, (len(f) - 48) // (4 * FPP)))
+    if 3 not in acts or 5 not in acts:
+        return ['réponses à activate_config absentes (%s)' % sorted(acts)]
+    at = {TA: acts[3], TB: acts[5]}
+    print('  dates de bascule : A %08x, B %08x' % (at[TA], at[TB]))
+    for dst, name in ((SERV, 'flux 0 (serveur)'), (PC, 'flux 1 (PC)')):
+        pk = audio.get(dst, [])
+        res = []
+        a = [x for x in pk if x[0] == TA]
+        b = [x for x in pk if x[0] == TB]
+        other = [x for x in pk if x[0] not in (TA, TB)]
+        res.append(('A : premier paquet daté de sa bascule', a and a[0][1] == at[TA], a and '%08x' % a[0][1]))
+        res.append(('A : aucun trou jusqu\'à la bascule de B (set_config B compris)',
+                    a and all(y[1] - x[1] == FPP for x, y in zip(a, a[1:])) and a[-1][1] == at[TB] - FPP,
+                    a and '%d paquets, dernier %08x' % (len(a), a[-1][1])))
+        res.append(('B : premier paquet daté exactement de la bascule', b and b[0][1] == at[TB], b and '%08x' % b[0][1]))
+        res.append(('B : aucun paquet avant sa date, aucun A après', b and all(x[1] >= at[TB] for x in b)
+                    and pk.index(b[0]) == len(a) and not other, ''))
+        res.append(('B : paquets suivis, sans trou', len(b) >= 20 and all(y[1] - x[1] == FPP for x, y in zip(b, b[1:])),
+                    '%d paquets' % len(b)))
+        st, ch = SWITCH_CFG[TB][dst]
+        res.append(('B : en-tête (flux distant, taille, voies)', b and all(x[2:] == (FPP, st, len(ch)) for x in b),
+                    b and b[0][2:]))
+        for n, ok, detail in res:
+            print('  %-14s %-62s %s' % (name, n, 'conforme' if ok else 'FAUX %s' % (detail,)))
+            if not ok:
+                errors.append('%s : %s' % (name, n))
+    return errors
+
+
 def prepare(d, sc):
     with open(os.path.join(d, 'rx.hex'), 'w') as fh:
-        for _, fr, _ in frames(sc)[0]:
+        for _, fr, r in frames(sc)[0]:
+            if fr is PAUSE:
+                fh.write('ff ff %02x %02x\n' % (r & 255, r >> 8))
+                continue
             fh.write('%02x %02x ' % (len(fr) & 255, len(fr) >> 8) + ' '.join('%02x' % b for b in fr) + '\n')
         fh.write('00 00\n')
 
@@ -110,7 +206,9 @@ def check(d, sc, bench):
             errors.append('FCS faux sur une trame émise : ' + line[:60])
         got.append(fr[:-4])
 
-    if ident:
+    if sc == 'bascule':
+        errors += check_switch(got, mac)
+    elif ident:
         # Ce que le firmware compilé pour l'hôte répond aux mêmes trames
         cmds = ['H 0 0 ' + fr.hex() for _, fr, _ in fl] + ['T 5 1']
         out = subprocess.run([bench, ident, mac.hex()], input='\n'.join(cmds) + '\n', capture_output=True, text=True,
@@ -153,7 +251,9 @@ def check(d, sc, bench):
                   # porte de mesure de 10 ms dans le banc : 480 fronts pour 48 kHz
                   ('word clock et PLL (horloge locale même en erreur)', s['clkctl'] == 1 and s['trim'] == 0 and 479 <= s['pll_hz'] <= 481),
                   ('état du firmware', s['dbg'][0] >> 16 == 0x5347)]
-        if ident:
+        if sc == 'bascule':
+            want = [('console : bascules', con.count('en cours') >= 2)]
+        elif ident:
             accepted = sum(1 for n, fr, _ in fl if fr[:6] in (mac, BCAST) and 'audio' not in n)
             want = [('console : mode, identité, adresse', 'sd8-soundgrid V2' in con and 'mode : %s' % ident in con
                      and ('identite %s' % ident) in con and 'adresse ' + macs in con),

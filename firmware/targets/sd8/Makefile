@@ -115,10 +115,10 @@ test-mode:
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna
+TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
-	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6"
+	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"
 	cc -O1 -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_top tests/host/sgtest.c $(HOSTFW) -lm   # same RATES as fw/Makefile
 	@for sc in $(TOP_SCENARIOS); do \
 	  echo "--- scenario $$sc"; \

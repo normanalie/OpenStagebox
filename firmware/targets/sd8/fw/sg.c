@@ -10,7 +10,9 @@ enum { S_DEV = 0, S_STREAM = 1, S_CLOCK = 2, S_FW = 4, S_IOC = 6, S_SYNC = 9, S_
 #define SYNC_EXCHANGES     10
 #define SYNC_INTERVAL_MS   100
 #define BEACON_INTERVAL_MS 100
+#ifndef ACTIVATE_LEAD                /* plus court en simulation du système complet */
 #define ACTIVATE_LEAD      11264     /* échantillons à 48 kHz */
+#endif
 #define CLOCK_SWITCH_LEAD  11264
 #define SLAVE_START_LEAD   10240
 #define ROUTED_RX_FLAGS    0x0380
