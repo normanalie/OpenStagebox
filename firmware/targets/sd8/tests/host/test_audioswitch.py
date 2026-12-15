@@ -8,9 +8,13 @@ keeps sending and receiving it until the switch date, then the new configuration
 between the last packet of the old one and the first packet of the new one:
 
  - no turn-off and no table write between set_config and the switch date;
- - every write of the switch inside [date + 4, date + 14] samples: the last packet of the old
-   configuration (date - 16) leaves at date - 1 and takes about 4 samples on the wire for two
-   streams; the first packet of the new one (date) leaves at date + 15 (16 samples per packet);
+ - every write of the switch after the last packets of the old configuration (dated date - fpp)
+   have left: they leave at date - 1 and take a few samples on the wire (4.5 for two streams of
+   8 channels and 16 samples); and at least 2 samples before the next packet of either
+   configuration leaves, at date + fpp - 1, fpp the smallest of the streams on, old or new
+   (packet sizes are per stream, LV1 picks them from the server buffer, the PC driver stays at
+   32). When that gap is too short for the writes (8 samples per packet with two streams), the
+   emission is cut first instead;
  - after the switch, the same tables as when the new configuration is programmed from nothing;
  - the date is the one the device knows: activate_config as clock master, the master's beacon
    (transition_state 5) or the fixed lead after set_config as slave, whether the beacon comes
@@ -19,6 +23,7 @@ between the last packet of the old one and the first packet of the new one:
 
     test_audioswitch.py <audioswitch executable>
 """
+import math
 import struct
 import subprocess
 import sys
@@ -33,9 +38,9 @@ SG = b'\x89\x08'
 TA, TB = 0x11110001, 0x22220002
 MOFF = 0x40000000                          # slave: master counter = local counter + MOFF
 SLAVE_LEAD = 10240                         # fw/sg.c, at 48 kHz
-FPP = 16
-WIN = (4, FPP - 2)                         # switch writes allowed in [date + 4, date + 14]
-TABLES = {0, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15}
+TC, TD, TE = 0x33330003, 0x44440004, 0x55550005
+TABLES = {0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
+SW_WRITE = 5                               # fw/audio.c: samples kept for the writes
 
 
 def hdr(sp, dp, op, mc, cookie, minor=1, ctx=3):
@@ -46,13 +51,13 @@ def req(svc, op, body=b'', cookie=0):
     return US + C1 + SG + hdr(svc, 0x64 + svc, op, 0x02, cookie) + body
 
 
-def tx(dst, idx, stream, chans):
-    e = dst + struct.pack('<HHHHHHH', idx, stream, 0, FPP, 0x40, 0, len(chans)) + struct.pack('<%dH' % len(chans), *chans)
+def tx(dst, idx, stream, chans, fpp=16):
+    e = dst + struct.pack('<HHHHHHH', idx, stream, 0, fpp, 0x40, 0, len(chans)) + struct.pack('<%dH' % len(chans), *chans)
     return e + bytes(-len(e) % 4)
 
 
-def rx(src, stream, pairs):
-    return src + struct.pack('<HHHHH', stream, 0, FPP, 0x20, len(pairs)) + b''.join(struct.pack('<HH', a, b) for a, b in pairs)
+def rx(src, stream, pairs, fpp=16):
+    return src + struct.pack('<HHHHH', stream, 0, fpp, 0x20, len(pairs)) + b''.join(struct.pack('<HH', a, b) for a, b in pairs)
 
 
 def set_config(token, txs, rxs, cookie):
@@ -65,7 +70,30 @@ def set_config(token, txs, rxs, cookie):
 CFG = {
     TA: ([tx(SERV, 0, 1, [0, 1, 2, 3, 4, 5, 6, 7]), tx(PC, 1, 3, [0, 1])], [rx(SERV, 2, [(0xF00, 0), (0xF01, 1)])]),
     TB: ([tx(SERV, 0, 4, [0, 1, 2, 3]), tx(PC, 1, 6, [2, 3])], [rx(SERV, 5, [(0xF00, 2), (0xF01, 3), (0xF02, 7)])]),
+    # server buffer 224: 32 samples per packet
+    TC: ([tx(SERV, 0, 4, [0, 1, 2, 3], 32), tx(PC, 1, 6, [2, 3], 32)], [rx(SERV, 5, [(0xF00, 2), (0xF01, 3)], 32)]),
+    # server buffer 40: 8 samples per packet, the PC driver stays at 32
+    TD: ([tx(SERV, 0, 4, [0, 1, 2, 3], 8), tx(PC, 1, 6, [2, 3], 32)], [rx(SERV, 5, [(0xF00, 2), (0xF01, 3)], 8)]),
+    # server buffer 80 with the PC driver: 16 and 32
+    TE: ([tx(SERV, 0, 4, [0, 1, 2, 3], 16), tx(PC, 1, 6, [2, 3], 32)], [rx(SERV, 5, [(0xF00, 2)], 16)]),
 }
+
+
+def tx_streams(token):
+    """(channels, samples per packet) of each transmit stream of a configuration."""
+    out = []
+    for e in CFG[token][0]:
+        fpp, n = struct.unpack_from('<H', e, 12)[0], struct.unpack_from('<H', e, 18)[0]
+        out.append((n, fpp))
+    return out
+
+
+def window(old, new):
+    """(first, last) sample, from the date, where the switch may be written; None if the gap is too
+    short and the emission must be cut first. The last old packets leave at date - 1 together."""
+    gap = min(f for _, f in tx_streams(old) + tx_streams(new))
+    lo, hi = window_lo(old), gap - 1 - 2
+    return (lo, hi) if math.ceil(lo + 1) + SW_WRITE <= gap - 1 else None
 
 
 def beacon(st, token, tstate=0, tval=1):
@@ -113,17 +141,17 @@ def activation(frames, token):
 
 def image(writes, until=None):
     """Registers, headers and map that the audio block holds after the writes."""
-    reg, hdrs, mp = {}, [bytearray(48), bytearray(48)], [0] * 64
+    reg, hdrs, mp = {}, [bytearray(48) for _ in range(4)], [0] * 64
     for t, n, v, _ in writes:
         if until is not None and t >= until:
             break
         if n == 13:
-            hdrs[v >> 14 & 1][v >> 8 & 63] = v & 0xff
+            hdrs[v >> 14 & 3][v >> 8 & 63] = v & 0xff
         elif n == 12:
             mp[v >> 4 & 63] = v & 15
         else:
             reg[n] = v
-    active = [s for s in (0, 1) if reg.get(8 + s, 0) & 0x10]
+    active = [s for s in range(4) if reg.get(8 + s, 0) & 0x10]
     return {'reg': {n: v for n, v in reg.items() if n not in (1,)}, 'hdr': [bytes(hdrs[s]) for s in active],
             'map': [m if m & 8 else 0 for m in mp]}
 
@@ -140,8 +168,8 @@ def reference(exe, token):
     return image(w)
 
 
-def check_switch(name, writes, t_cfg, date, ref, late=None):
-    """Checks for a switch to the configuration of `ref`, announced at t_cfg, due at `date`.
+def check_switch(name, writes, t_cfg, date, ref, late=None, old=TA, new=TB):
+    """Checks for a switch from `old` to `new` (tables `ref`), announced at t_cfg, due at `date`.
     late: (earliest, latest) when the device learns the date after it has passed."""
     out = []
     before = [w for w in writes if t_cfg <= w[0] < date and w[1] in TABLES]
@@ -154,30 +182,51 @@ def check_switch(name, writes, t_cfg, date, ref, late=None):
         out.append(('%s: switch written once the date is known, never before it' % name, ok,
                     sw and (sw[0][0] - date, sw[-1][0] - date)))
     else:
-        lo, hi = date + WIN[0], date + WIN[1]
-        ok = sw and lo <= sw[0][0] and sw[-1][0] <= hi
-        out.append(('%s: switch written between the last old packet and the first new one' % name, ok,
-                    sw and (sw[0][0] - date, sw[-1][0] - date)))
-        off = [w for w in sw if (w[1] == 0 and not w[2] & 1) or (w[1] in (8, 9) and not w[2] & 0x10)]
-        out.append(('%s: no turn-off at the switch' % name, not off, off[:3]))
+        win = window(old, new)
+        was_on = range(8, 8 + len(tx_streams(old)))
+        off = [w for w in sw if (w[1] == 0 and not w[2] & 1) or (w[1] in was_on and not w[2] & 0x10)]
+        if win:
+            lo, hi = date + win[0], date + win[1]
+            ok = sw and lo <= sw[0][0] and sw[-1][0] <= hi
+            out.append(('%s: switch written between the last old packet and the first new one' % name, ok,
+                        sw and (sw[0][0] - date, sw[-1][0] - date)))
+            out.append(('%s: no turn-off at the switch' % name, not off, off[:3]))
+        else:
+            lo = date + window_lo(old)
+            ok = sw and lo <= sw[0][0] and off and off[0] == sw[0] and [w for w in sw if w[1] == 13][0][0] >= off[-1][0] + 4
+            out.append(('%s: gap too short, emission cut once the old packets have left, then written' % name, ok,
+                        sw and (sw[0][0] - date, off[:2])))
     out.append(('%s: tables of the new configuration, as programmed from nothing' % name,
                 image(writes) == ref, ''))
+    lg = {8: 0, 16: 1, 32: 2}
+    sizes = sum(lg[f] << 2 * i for i, (_, f) in enumerate(tx_streams(new)))
+    sizes += sum(lg[struct.unpack_from('<H', e, 10)[0]] << 8 + 2 * i for i, e in enumerate(CFG[new][1]))
+    got = image(writes)['reg'].get(18)
+    out.append(('%s: packet sizes of every stream in register 18' % name, got == sizes,
+                (got is not None and hex(got), hex(sizes))))
     return out
 
 
-def scenario_master(exe, ref):
+def window_lo(old):
+    return -1 + sum(8 + 48 + 4 * n * f + 4 + 12 for n, f in tx_streams(old)) * 8 / 100e6 * 48000
+
+
+def scenario_master(exe, ref, old=TA, new=TB):
     b = Bench(exe)
     b.frame(100, req(2, 0x11, struct.pack('<6sBBII', US, 1, 2, 48000, 1), 1))     # announce_master(us)
-    b.frame(200, set_config(TA, *CFG[TA], 2))
-    b.frame(300, req(1, 0x1c, struct.pack('<IH', TA, 0), 3))
+    b.frame(200, set_config(old, *CFG[old], 2))
+    b.frame(300, req(1, 0x1c, struct.pack('<IH', old, 0), 3))
     b.loop(400, 16000)
     t_cfg = 16003
-    b.frame(t_cfg, set_config(TB, *CFG[TB], 4))
-    b.frame(t_cfg + 211, req(1, 0x1c, struct.pack('<IH', TB, 0), 5))
+    b.frame(t_cfg, set_config(new, *CFG[new], 4))
+    b.frame(t_cfg + 211, req(1, 0x1c, struct.pack('<IH', new, 0), 5))
     b.loop(t_cfg + 300, t_cfg + 15000)
     w, f = b.run()
-    date = activation([x for x in f if len(x) > 40 and x[14 + 10] == 0x1c and struct.unpack_from('<Q', x, 14 + 14)[0] == 5], TB)
-    return check_switch('clock master, activate_config', w, t_cfg, date, ref)
+    date = activation([x for x in f if len(x) > 40 and x[14 + 10] == 0x1c and struct.unpack_from('<Q', x, 14 + 14)[0] == 5], new)
+    sizes = lambda t: '/'.join(str(f) for _, f in tx_streams(t))
+    name = 'clock master, activate_config' if (old, new) == (TA, TB) else \
+        'clock master, %s to %s samples per packet' % (sizes(old), sizes(new))
+    return check_switch(name, w, t_cfg, date, ref, old=old, new=new)
 
 
 def slave_bench(exe, t_cfg):
@@ -218,6 +267,9 @@ t_cfg = 15005
 estimate = align512(t_cfg + MOFF + SLAVE_LEAD) - MOFF
 checks = []
 checks += scenario_master(exe, ref)
+checks += scenario_master(exe, reference(exe, TC), TA, TC)      # buffer 80 to 224
+checks += scenario_master(exe, reference(exe, TE), TC, TE)      # 224 to 80, PC driver at 32
+checks += scenario_master(exe, reference(exe, TD), TA, TD)      # 80 to 40: gap of 8 samples
 checks += scenario_slave(exe, ref)
 checks += scenario_slave(exe, ref, beacon_at=t_cfg + 2000, tval=estimate + MOFF + 1024)
 checks += scenario_slave(exe, ref, beacon_at=t_cfg + 2000, tval=estimate + MOFF - 1536)

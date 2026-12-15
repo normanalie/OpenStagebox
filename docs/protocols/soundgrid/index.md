@@ -134,9 +134,17 @@ switch, the first packet with the new token carries the switch date. The switch 
   512-sample boundary 10,240 samples (at 48 kHz) after `set_config` arrived on the master's counter, as the WavesProtocol
   reference does.
 
+The switch date is a multiple of 512, so every stream of the old configuration sends its last packet at the same time,
+one sample before the date. The firmware writes the new configuration once those packets have left the wire, and before
+the next packet of either configuration leaves: one packet of the smallest size in use, old or new, after the date.
+Packet sizes are per stream, so a switch can change them (server buffer 80 to 224, or a computer driver at 32 beside a
+server at 16). When that gap is too short for the writes, the firmware cuts the emission first and loses the first
+packet of the new configuration rather than send one with a wrong header. With 8 samples per packet (server buffer 40
+or 56), that is the case as soon as the old configuration has two streams.
+
 Status, firmware build of branch `issue-5-config-switch`: **Simulated** as clock master (complete gateware and firmware,
-2 streams of 16 samples: no gap, first new packet dated exactly at the switch); **Software** as slave (host test of the
-register writes); **Pending** on hardware.
+2 streams of 16 samples: no gap, first new packet dated exactly at the switch); **Software** as clock master with
+packet sizes of 8, 16 and 32 and as slave (host test of the register writes); **Pending** on hardware.
 
 Known limit, from captures of LV1 16.5 with a commercial SoundGrid device as master, 2026-12-15: that master never
 announced its switch date in its beacons, and its date was not a fixed lead after its `activate_config`. The slave's
