@@ -73,11 +73,18 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms);
 /* État d'horloge tel que rapporté au contrôleur : 0 sans maître, 2 en synchronisation, 1 verrouillé. */
 int sg_clock_state(const sg_t *s);
 
-/* Programme le bloc audio matériel (rtl/audio/audio.v) d'après le set_config en cours :
- * flux émis et reçus, jeton, décalage du compteur du maître. Coupe tout si aucune configuration
- * ne tourne ou si la fréquence dépasse 50 kHz. `test` : masque des entrées remplacées par le
- * signal de test. Rend le nombre de flux émis et reçus programmés {émis << 8 | reçus}. */
-unsigned sg_audio_program(const sg_t *s, unsigned test);
+/* Programme le bloc audio matériel (rtl/audio/audio.v) d'après le dernier set_config reçu, sous
+ * le jeton `token` : flux émis et reçus, jeton, décalage du compteur du maître. Coupe tout si
+ * `token` n'est pas celui de ce set_config (ou vaut 0) ou si la fréquence dépasse 50 kHz.
+ * `test` : masque des entrées remplacées par le signal de test. Rend le nombre de flux émis et
+ * reçus programmés {émis << 8 | reçus}. Toutes les écritures passent par sg_audio_reg(). */
+unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test);
+/* The configuration that must be running at local sample `st`: starts the pending one when its
+ * date has passed (§7.4). Returns its token. */
+uint32_t sg_running(sg_t *s, uint32_t st);
+/* A configuration switch is pending: token of the configuration that starts, and its date on the
+ * local sample counter. The configuration running until then is still in the audio block. */
+int sg_switch_pending(const sg_t *s, uint32_t *token, uint32_t *at);
 /* Décalage à donner au bloc audio : compteur du maître moins compteur local. */
 uint32_t sg_audio_offset(const sg_t *s);
 

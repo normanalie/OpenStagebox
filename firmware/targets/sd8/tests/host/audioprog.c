@@ -27,7 +27,7 @@ int main(int argc, char **argv)
     else if (role == 2) { s.has_master = 1; s.is_master = 1; s.synced = 1; s.has_mref = 1; s.moff = 0x777; }
     else { s.has_master = 1; s.is_master = 1; s.synced = 1; }
     memcpy(s.mac, "\x02\x53\x44\x38\x00\x01", 6);
-    unsigned r = sg_audio_program(&s, 0);
+    unsigned r = sg_audio_program(&s, s.running, 0);
     printf("R %u %u\n", r >> 8, r & 0xff);
     return 0;
 }

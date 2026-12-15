@@ -899,6 +899,15 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
     request(s, src, p, sp, op, p + HDR, plen - HDR, st, ms);
 }
 
+uint32_t sg_running(sg_t *s, uint32_t st) { return running_token(s, st); }
+
+int sg_switch_pending(const sg_t *s, uint32_t *token, uint32_t *at)
+{
+    if (!s->has_pending) return 0;
+    *token = s->pending_token; *at = s->pending_at;
+    return 1;
+}
+
 void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
 {
     if (!s->has_master) return;
@@ -936,14 +945,14 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
  * (sinon les paquets sont décalés de moff ; relevé sur carte face à un appareil du commerce, 2026-12-14). */
 uint32_t sg_audio_offset(const sg_t *s) { return (locked(s) && s->has_mref) ? s->moff : 0; }
 
-unsigned sg_audio_program(const sg_t *s, unsigned test)
+unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
 {
     static const uint8_t sghdr[14] = { 0x01,0x05,0x03,0x00,0x01,0x10,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x00 };
     struct cfg_it it; const uint8_t *e; unsigned n, ntx = 0, nrx = 0;
     sg_audio_reg(0, 0);                                   /* réception coupée */
     sg_audio_reg(8, 0); sg_audio_reg(9, 0);               /* émission coupée */
     for (unsigned i = 4; i < 8; i++) sg_audio_reg(i, 0);
-    if (!s->running || s->running != s->token || s->rate > 50000) {
+    if (!token || token != s->token || s->rate > 50000) {
         sg_audio_reg(0, test << 8);
         return 0;
     }
@@ -954,7 +963,7 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
         memset(h, 0, sizeof h);
         memcpy(h, e, 6); memcpy(h + 6, s->mac, 6); h[12] = 0x89; h[13] = 0x08;
         memcpy(h + 14, sghdr, 14);
-        put32(h + 28, s->running);
+        put32(h + 28, token);
         put16(h + 44, 16); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
         for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
         uint32_t cfg = 0;
@@ -979,7 +988,7 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
         }
         nrx++;
     }
-    sg_audio_reg(3, s->running);
+    sg_audio_reg(3, token);
     sg_audio_reg(1, sg_audio_offset(s));
     sg_audio_reg(2, 48);
     sg_audio_reg(0, 1 | test << 8);
