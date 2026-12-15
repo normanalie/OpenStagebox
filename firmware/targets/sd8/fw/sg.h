@@ -22,8 +22,7 @@
 #define SG_NSEEN      40            /* types de requête déjà notés sur la console */
 
 /* Limites du bloc audio (rtl/audio/audio.v) : flux émis et reçus, voies par flux émis. Taille des
- * paquets : 8, 16 ou 32 échantillons, la même pour tous les flux d'une configuration (celle de son
- * premier flux). Un flux hors limites n'est pas programmé ; avec hw_limits (identity.h), son
+ * paquets : 8, 16 ou 32 échantillons, propre à chaque flux. Un flux hors limites n'est pas programmé ; avec hw_limits (identity.h), son
  * résultat dans la réponse à set_config vaut SG_STREAM_REFUSED et stream.get_caps annonce ces
  * limites. */
 #define SG_HW_TX      4             /* emplacements d'émission du bloc audio */

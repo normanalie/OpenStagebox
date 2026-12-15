@@ -150,9 +150,9 @@ FakeD.__init__ = init
 
 # Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
-# réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : celle du
-# premier flux, si elle vaut 8, 16 ou 32. Même règle que fw/sg.c (cfg_fpp, tx_accepted,
-# rx_accepted), écrite ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
+# réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
+# chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
+# ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
 # SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
 MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 4)), int(os.environ.get('SG_MAX_RX', 4))
 SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
@@ -169,16 +169,14 @@ def limited_set_config(dev, src, b, now):
     if struct.unpack_from('<I', r)[0]:
         return r
     cfg = fake_d.parse_set_config(b)
-    first = (cfg['tx'] + cfg['rx'])[:1]
-    FPP = first[0]['fpp'] if first and first[0]['fpp'] in SIZES else None
     res, taken = [], 0
     for t in cfg['tx']:
-        ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] == FPP
+        ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] in SIZES
         taken += ok
         res.append(0 if ok else REFUSED)
     taken = 0
     for x in cfg['rx']:
-        ok = taken < MAX_RX and x['fpp'] == FPP
+        ok = taken < MAX_RX and x['fpp'] in SIZES
         taken += ok
         res.append((0x0b if x['stream_flags'] == fake_d.ROUTED_RX_FLAGS else 0) if ok else REFUSED)
     return r[:16] + struct.pack('<%dH' % len(res), *res)

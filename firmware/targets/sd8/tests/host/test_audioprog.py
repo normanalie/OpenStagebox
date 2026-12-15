@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vérifie la programmation du bloc audio (sg_audio_program) sur un set_config synthétique au
 format relevé face à LV1 (docs/protocols/soundgrid/index.md) : en-tête émis, voies, flux reçus, carte, jeton,
-décalage, refus des flux hors limites, coupure au-dessus de 50 kHz.
+décalage, tailles de paquet par flux, refus des flux hors limites, coupure au-dessus de 50 kHz.
 Usage : test_audioprog.py <exécutable audioprog>"""
 import struct
 import subprocess
@@ -36,7 +36,7 @@ def run(exe, b, rate=48000, slave=0):
 exe = sys.argv[1]
 b = body([tx(MASTER, 0, 5, [0, 11, 3]),            # 3 voies : entrée 1, entrée 12 (absente), entrée 4
           tx(SERV, 1, 2, list(range(9))),           # 9 voies : refusé (8 au plus)
-          tx(SERV, 2, 7, [7, 6], fpp=32),           # 32 échantillons par paquet : refusé
+          tx(SERV, 2, 7, [7, 6], fpp=24),           # 24 échantillons par paquet : inconnu du bloc, refusé
           tx(SERV, 3, 9, [7]),                      # retenu en second flux
           tx(SERV, 4, 10, [0, 1]),                  # troisième
           tx(MASTER, 5, 11, list(range(8))),        # quatrième, 8 voies
@@ -71,8 +71,9 @@ checks = [
     ('flux reçus : source (3 derniers octets) et numéro', last[4] == 0x800100AA and last[5] == 0x810C0B0A),
     ('carte : flux 0 rang 0 -> DAC 0, flux 1 rangs 0, 1, 2 -> DAC 4, 5, 7 (sortie IOX 9 = casque 1 D) ;'
      ' sortie IOX 6 ignorée', maps == {0x008, 0x10C, 0x11D, 0x12F}),
-    ('jeton, décalage nul en maître, retard 48, 16 échantillons, réception active',
-     last[3] == TOKEN and last[1] == 0 and last[2] == 0x130 and last[0] == 1),
+    ('jeton, décalage nul en maître, retard 48, réception active',
+     last[3] == TOKEN and last[1] == 0 and last[2] == 48 and last[0] == 1),
+    ('registre 18 : 16 échantillons pour les 4 flux émis et les 2 reçus', last[18] == 0x555),
 ]
 regs, ntx, nrx = run(exe, b, slave=1)
 checks.append(('esclave : décalage = celui du maître', [v for a, v in regs if a == 1][-1] == 0x12345))
@@ -80,8 +81,8 @@ checks.append(('esclave : décalage = celui du maître', [v for a, v in regs if 
 # doit y être daté aussi (bogue relevé sur carte face à un vrai maître d'horloge, 2026-12-14).
 regs, ntx, nrx = run(exe, b, slave=2)
 checks.append(('maître après esclave : décalage gardé, comme les balises', [v for a, v in regs if a == 1][-1] == 0x777))
-# Autres tailles : celle du premier flux vaut pour toute la configuration.
-for fpp, reg2 in ((8, 0x030), (32, 0x250)):
+# Tailles mêlées : chaque flux garde la sienne (serveur à 8 ou 32, pilote du PC à 16 ici).
+for fpp, code, lat in ((8, 0, 48), (32, 2, 80)):
     b2 = body([tx(MASTER, 0, 5, [0, 1], fpp=fpp), tx(SERV, 1, 6, [2], fpp=16), tx(SERV, 2, 7, [3], fpp=fpp)],
               [rx(MASTER, 0, [(0, 0)], fpp=fpp), rx(SERV, 1, [(0, 1)], fpp=16)])
     regs, ntx, nrx = run(exe, b2)
@@ -92,9 +93,12 @@ for fpp, reg2 in ((8, 0x030), (32, 0x250)):
             h2[v >> 14 & 3][v >> 8 & 63] = v & 0xFF
         elif a != 12:
             l2[a] = v
-    checks.append(('%d échantillons : flux de cette taille seulement, registre 2, en-tête' % fpp,
-                   (ntx, nrx) == (2, 1) and l2[2] == reg2 and struct.unpack_from('<HH', h2[0], 44) == (fpp, 5)
-                   and struct.unpack_from('<HH', h2[1], 44) == (fpp, 7)))
+    want18 = code | 1 << 2 | code << 4 | code << 8 | 1 << 10
+    checks.append(('%d et 16 échantillons mêlés : tous retenus, registre 18 %#x, retard %d, en-têtes' % (fpp, want18, lat),
+                   (ntx, nrx) == (3, 2) and l2[18] == want18 and l2[2] == lat
+                   and struct.unpack_from('<HH', h2[0], 44) == (fpp, 5)
+                   and struct.unpack_from('<HH', h2[1], 44) == (16, 6)
+                   and struct.unpack_from('<HH', h2[2], 44) == (fpp, 7)))
 regs, ntx, nrx = run(exe, b, rate=96000)
 checks.append(('96 kHz : tout coupé', (ntx, nrx) == (0, 0) and all(v == 0 for a, v in regs if a in (0, 8, 9, 10, 11))))
 for name, ok in checks:
