@@ -60,12 +60,12 @@ an 802.1Q tag, and tags only its beacons and synchronisation requests (priority 
 
 Behaviour worth knowing:
 
-- **Claim.** The first controller that claims the stagebox owns it: a later claim from another controller gets
-  `0x17`, and only the owner's presence frames are answered with "assigned". Every other request is accepted from
-  any controller (host tests; **Pending** on hardware). The reason: with two LV1 systems on the network, the one
-  that manages the stagebox sends routing, state and clock requests without claiming it, and the other one
-  identifies it while sharing it; a commercial stagebox shared the same way identifies itself for the guest.
-  **Verified** (LV1 16.5, two systems).
+- **Claim.** The first controller that claims the stagebox owns it. A claim from another controller gets `0x17`,
+  and presence frames get "assigned" only when they come from the owner. Every other request is accepted from any
+  controller. With two LV1 systems sharing a stagebox, the one that manages it sends routing, state and clock
+  requests without having claimed it, and the other one sends identify requests; a commercial stagebox shared the
+  same way identifies itself for the guest (**Verified**, LV1 16.5). That the firmware now satisfies both systems is
+  **Inferred**: it is checked by the host tests, not yet on hardware.
 - **Identify.** LV1 sends state 1 to start and state 2 to stop. The firmware stops by itself after 10 seconds.
   **Verified.**
 - **Firmware update over the network.** Not supported. Any operation of service 4 other than `01` gets error `0x27`,
