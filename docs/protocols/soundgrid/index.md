@@ -171,7 +171,12 @@ inputs and outputs: on the commercial device it describes, both are 4, which mad
 Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
 commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs
 and reports an error when a device would get too many (an LV1 message names the endpoint and the bundle limit). Whether
-LV1 then refuses the configuration, and how it reacts to a block-size range of 16 to 16, has not been observed.
+LV1 then refuses the configuration has not been observed.
+
+The block size range is not enforced by LV1 (**Verified**, LV1 16.5, one server). LV1 sends the same samples per
+packet to every device, from the Server Network Buffer of the server: 8 for 40 and 56, 16 for 80 and 112, 32 for 160
+and 224. With the SD8 announcing 16 to 16, LV1 still sends 8 or 32. The SD8 answers `0x27` for each stream and LV1
+shows no warning. A large commercial stagebox on the same network accepted 8, 16 and 32.
 
 According to WavesProtocol, controllers ignore the announced channel count and use the layout of their own device
 module (**External**). The DiGiGrid D test identity keeps the reference device's values.
