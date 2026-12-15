@@ -149,15 +149,16 @@ FakeD.__init__ = init
 
 
 # Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
-# limites du bloc audio (4 flux émis, 4 reçus, 16 échantillons par paquet), et la réponse à
-# set_config donne 0x27 aux flux qu'il ne prendra pas. Même règle que fw/sg.c (tx_accepted,
+# limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
+# réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : celle du
+# premier flux, si elle vaut 8, 16 ou 32. Même règle que fw/sg.c (cfg_fpp, tx_accepted,
 # rx_accepted), écrite ici indépendamment.
-MAX_TX, MAX_RX, FPP, MAX_CH, REFUSED = 4, 4, 16, 8, 0x27
+MAX_TX, MAX_RX, SIZES, MAX_CH, REFUSED = 4, 4, (8, 16, 32), 8, 0x27
 
 
 def limited_caps(inputs, outputs):
     b = bytearray(fake_d.build_caps(inputs, outputs))
-    struct.pack_into('<6H', b, 8, MAX_TX, MAX_RX, FPP, FPP, FPP, FPP)
+    struct.pack_into('<2H', b, 8, MAX_TX, MAX_RX)
     return bytes(b)
 
 
@@ -166,6 +167,8 @@ def limited_set_config(dev, src, b, now):
     if struct.unpack_from('<I', r)[0]:
         return r
     cfg = fake_d.parse_set_config(b)
+    first = (cfg['tx'] + cfg['rx'])[:1]
+    FPP = first[0]['fpp'] if first and first[0]['fpp'] in SIZES else None
     res, taken = [], 0
     for t in cfg['tx']:
         ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] == FPP
@@ -332,12 +335,12 @@ class Scenario:
                         rnd.randbytes(16), 1, ntx, nrx)
         for i in range(ntx):
             n = rnd.randrange(9)
-            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([16, 16, 64, 128]),
+            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                             0x80, 0, n) + struct.pack('<%dH' % n, *[rnd.randrange(16) for _ in range(n)])
             b += e + b'\0' * (-len(e) % 4)
         for i in range(nrx):
             n = rnd.randrange(9)
-            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([16, 16, 64, 128]),
+            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                              rnd.choice([0x80, 0x80, 0x0380]), n)
             b += struct.pack('<%dH' % (2 * n), *[rnd.randrange(16) for _ in range(2 * n)])
         self.req(self.ctrl(), 1, 0x1e, b)
@@ -511,7 +514,7 @@ def check_reflash(bench, identity, mac):
 
 def check_sd8(bench, mac):
     """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités : 4 flux émis et reçus de 16 échantillons, 8 x 8
+    1.1.1), plus aucune passerelle de l'IOX, capacités : 4 flux émis et reçus de 8 à 32 échantillons, 8 x 8
     voies à chaque fréquence."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
@@ -527,13 +530,13 @@ def check_sd8(bench, mac):
     ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
-    ok2 = struct.unpack_from('<6H', c, 8) == (4, 4, 16, 16, 16, 16) and struct.unpack_from('<H', c, 34)[0] == 4 and \
+    ok2 = struct.unpack_from('<6H', c, 8) == (4, 4, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
         all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i) == (1, r, 0, 8, 0, 8) for i, r in enumerate((44100, 48000, 88200, 96000)))
     ok3 = all(b == struct.pack('<IIHH', 0, pid, 0, sub) for b, (pid, sub) in zip(body[2:6], ((0x0a, 1), (0x0a, 4), (0x09, 1), (0x0a, 6))))
     ok4 = body[6][8:16] == struct.pack('<I', 4) + b'SD8 '
     print('SD8 : réponse firmware %s (vendeur %d, appareil %d, version %d.%d.%d)' % (
         'conforme' if ok1 else 'FAUSSE', words[2], words[3], 1, f[8], f[9]))
-    print('SD8 : capacités 4 x 4 flux de 16, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (
+    print('SD8 : capacités 4 x 4 flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (
         'conformes' if ok2 else 'FAUSSES', 'oui' if ok3 else 'NON', 'conforme' if ok4 else 'FAUX'))
     return ok1 and ok2 and ok3 and ok4 and check_reflash(bench, 'SD8', mac)
 

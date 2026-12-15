@@ -4,7 +4,8 @@
 // de 22 octets (service 1 vers 1, opcode 0), jeton de configuration (octets 28 à 31 de la trame),
 // compteur d'échantillons du premier échantillon (40 à 43), échantillons par paquet (44, 45),
 // numéro de flux (46, 47), puis les échantillons en flottant 32 bits petit-boutiste, voie par
-// voie. FPP échantillons par paquet (16 avec LV1).
+// voie. 8, 16 ou 32 échantillons par paquet (FPP), au choix du processeur (registre 2) : LV1 les
+// choisit d'après le tampon réseau de son serveur (40 et 56 : 8 ; 80 et 112 : 16 ; 160 et 224 : 32).
 //
 // Réception (domaine clk, 100 MHz) : un paquet qui nous est adressé est retenu si son jeton est
 // celui attendu et si (adresse source, numéro de flux) figure dans la table des 4 flux. Chaque
@@ -13,18 +14,19 @@
 // Le CRC n'est pas vérifié avant rangement : une trame corrompue donne un paquet faux.
 //
 // Lecture (domaine c16) : à chaque échantillon, la sortie c joue la case de date
-// (compteur du maître - lat). Une sortie qui n'a rien reçu depuis 255 échantillons est muette.
+// (compteur du maître - lat ; lat < 128 - FPP). Une sortie qui n'a rien reçu depuis 255 échantillons est muette.
 //
 // Émission : à chaque échantillon les 8 entrées sont converties en flottant et rangées ; tous
 // les FPP échantillons, chacun des 4 flux d'émission, s'il est actif, part à son tour : 48 octets
-// d'en-tête préparés par le processeur (la date y est insérée), puis les voies listées. À 100 Mb/s,
-// 4 paquets de 8 voies durent environ 190 us, moins que les 333 us d'un paquet à 48 kHz : la
-// banque lue est toujours finie avant d'être réécrite.
+// d'en-tête préparés par le processeur (la date y est insérée), puis les voies listées. Le tampon
+// d'émission garde les 64 dernières dates de chaque entrée : la première date d'un paquet est
+// réécrite 64 - FPP échantillons après qu'il est prêt (32 au pire, 667 us à 48 kHz), alors que 4
+// paquets de 8 voies et 32 échantillons durent environ 350 us à 100 Mb/s.
 //
 // Les conversions flottant <-> 24 bits se font toutes à 16 MHz, où le temps ne manque pas.
 // Écrit pour XST (Spartan-3A) : pas d'écriture à indice variable dans un vecteur, mémoires
 // décrites selon les modèles de bloc RAM, contenu initial seulement en simulation.
-module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
+module audio (
     input c16,
     input tick, input [31:0] st,         // un échantillon ; compteur local
     // registres (processeur)
@@ -36,7 +38,6 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     input tx_en, input txq_idle, output reg tx_hold = 0,
     output reg txen = 0, output reg [1:0] txd = 0);
 
-    localparam FPP = 1 << LGF;
 
     function [31:0] crc2b(input [31:0] c, input [1:0] b);
         reg [31:0] x;
@@ -74,7 +75,8 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
 
     // ---------------------------------------------------------------- registres
     //  0 E : bit 0 réception, bits 15:8 signal de test sur l'entrée i ; L : paquets reçus et émis
-    //  1 E : décalage (compteur du maître = st + décalage)      2 E : retard de lecture (7 bits)
+    //  1 E : décalage (compteur du maître = st + décalage)
+    //  2 E : [6:0] retard de lecture, [9:8] échantillons par paquet (0 : 8, 1 : 16, 2 : 32)
     //  3 E : jeton attendu en réception
     //  4 à 7 E : flux reçu i : bit 31 valide, [30:24] numéro de flux, [23:0] fin de l'adresse source
     //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies
@@ -86,6 +88,9 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     reg [15:0] ctl = 0;
     reg [31:0] off = 0, token = 0;
     reg [6:0] lat = 7'd48;
+    reg [1:0] lg = 2'd1;                 // échantillons par paquet : 8 << lg
+    wire [7:0] fpp = lg == 2'd0 ? 8'd8 : lg == 2'd1 ? 8'd16 : 8'd32;
+    wire [4:0] fmask = fpp[4:0] - 1'b1;
     reg [31:0] rs0 = 0, rs1 = 0, rs2 = 0, rs3 = 0;
     reg [31:0] tcfg0 = 0, tcfg1 = 0, tcfg2 = 0, tcfg3 = 0;
     reg [4:0] tctl0 = 0, tctl1 = 0, tctl2 = 0, tctl3 = 0;
@@ -93,7 +98,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
         case (reg_a)
             5'd0: ctl <= reg_wd[15:0];
             5'd1: off <= reg_wd;
-            5'd2: lat <= reg_wd[6:0];
+            5'd2: begin lat <= reg_wd[6:0]; lg <= reg_wd[9:8] == 2'd3 ? 2'd1 : reg_wd[9:8]; end
             5'd3: token <= reg_wd;
             5'd4: rs0 <= reg_wd;
             5'd5: rs1 <= reg_wd;
@@ -147,7 +152,11 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     // p1 au dernier octet d'un échantillon, lecture de la carte, puis écriture du tampon.
     reg p1 = 0, p2 = 0; reg [11:0] p1si = 0; reg [31:0] p1d = 0, p2d = 0;
     reg [3:0] mvq = 0; reg [6:0] p2t = 0;
-    wire [3:0] mv = map[{slot, p1si[LGF+5:LGF+2]}];
+    // Rang de l'octet -> voie du flux et position dans le paquet, selon la taille des paquets.
+    wire [3:0] p1ch = lg == 2'd0 ? p1si[8:5] : lg == 2'd1 ? p1si[9:6] : p1si[10:7];
+    wire [4:0] p1pos = lg == 2'd0 ? {2'b0, p1si[4:2]} : lg == 2'd1 ? {1'b0, p1si[5:2]} : p1si[6:2];
+    wire si_ok = lg == 2'd0 ? si[11:9] == 0 : lg == 2'd1 ? si[11:10] == 0 : !si[11];   // voie < 16
+    wire [3:0] mv = map[{slot, p1ch}];
     reg jwe = 0; reg [9:0] jwa = 0; reg [31:0] jwd = 0;
     reg [7:0] fresh = 0;                 // bascule à chaque échantillon rangé pour la sortie
     reg [15:0] n_rx = 0;
@@ -155,7 +164,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     integer qf;
     always @(posedge clk) begin
         jwe <= 0; p1 <= 0; p2 <= p1;
-        mvq <= mv; p2d <= p1d; p2t <= rts[6:0] + {{(7-LGF){1'b0}}, p1si[LGF+1:2]};
+        mvq <= mv; p2d <= p1d; p2t <= rts[6:0] + {2'b0, p1pos};
         if (p2 && mvq[3]) begin jwe <= 1; jwa <= {mvq[2:0], p2t}; jwd <= p2d; end
         if (jwe) for (qf = 0; qf < 8; qf = qf + 1) if (jwa[9:7] == qf) fresh[qf] <= ~fresh[qf];
         if (rx_en) case (rs)
@@ -177,7 +186,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
                     if ((bi == 21 || bi == 23 || bi == 24) && bv != 8'h00) rok <= 0;
                     if (bi >= 28 && bi < 32) tok <= {bv, tok[31:8]};
                     if (bi >= 40 && bi < 44) rts <= {bv, rts[31:8]};
-                    if (bi == 44 && bv != FPP) rok <= 0;
+                    if (bi == 44 && bv != fpp) rok <= 0;
                     if (bi == 45 && bv != 0) rok <= 0;
                     if (bi == 46 || bi == 47) sid <= {bv, sid[15:8]};
                     if (bi == 48) begin                  // en-tête complet : flux connu ?
@@ -186,7 +195,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
                         if (rok && tok == token && hits != 0) n_rx <= n_rx + 1'b1;
                     end
                     // échantillon complet : rangé trois cycles plus tard (pipeline ci-dessous)
-                    p1 <= hit && bi >= 51 && si[1:0] == 2'b11 && si[11:LGF+6] == 0;
+                    p1 <= hit && bi >= 51 && si[1:0] == 2'b11 && si_ok;
                     p1si <= si; p1d <= {bv, wsh};
                 end
                 if (!rx_dv) rs <= 2'd0;
@@ -207,12 +216,12 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     reg [7:0] f1 = 0, f2 = 0, f3 = 0;
     reg [191:0] dacn = 0;
     reg [383:0] pk = 0;                  // 16 crêtes de 24 bits
-    // tampon d'émission : 2 paquets x 8 entrées x 16 dates (bloc RAM, écrit à 16 MHz, lu à 100 MHz)
-    reg [31:0] tb [0:255];
+    // tampon d'émission : 8 entrées x 64 dates, en anneau (bloc RAM, écrit à 16 MHz, lu à 100 MHz)
+    reg [31:0] tb [0:511];
 `ifdef SIM
-    initial for (q = 0; q < 256; q = q + 1) tb[q] = 0;
+    initial for (q = 0; q < 512; q = q + 1) tb[q] = 0;
 `endif
-    reg twe = 0; reg [7:0] twa = 0; reg [31:0] twd = 0;
+    reg twe = 0; reg [8:0] twa = 0; reg [31:0] twd = 0;
     always @(posedge c16) if (twe) tb[twa] <= twd;
     reg [4:0] tone_i = 0;
     reg [23:0] tone;
@@ -313,7 +322,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
         4'd14: pkr = pk[359:336];
         default: pkr = pk[383:360];
     endcase
-    reg go = 0; reg gbank = 0; reg [31:0] gts = 0;       // un paquet est prêt (bascule), sa banque, sa date
+    reg go = 0; reg [31:0] gts = 0;                      // un paquet est prêt (bascule), sa date
     reg [15:0] n_rx_s1 = 0, n_rx_s2 = 0, n_tx_s1 = 0, n_tx_s2 = 0;
     wire [15:0] n_tx;
     integer qa;
@@ -329,11 +338,11 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
             ph <= (ph == 4'd7) ? 4'd15 : ph + 1'b1;
             jra <= {c, mtl[6:0] - lat};
             c1 <= c; v1 <= 1;
-            twe <= 1; twa <= {mtl[LGF], c, mtl[LGF-1:0]}; twd <= s2f(in_s);
+            twe <= 1; twa <= {c, mtl[5:0]}; twd <= s2f(in_s);
             for (qa = 0; qa < 8; qa = qa + 1)
                 if (c == qa && in_a > pki) pk[24*qa +: 24] <= in_a;
-            if (ph == 4'd7 && mtl[LGF-1:0] == {LGF{1'b1}}) begin
-                go <= ~go; gbank <= mtl[LGF]; gts <= mtl - (FPP - 1);
+            if (ph == 4'd7 && (mtl[4:0] & fmask) == fmask) begin
+                go <= ~go; gts <= mtl - fmask;
             end
         end
         if (v2) for (qa = 0; qa < 8; qa = qa + 1) if (c2 == qa) begin
@@ -353,7 +362,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     reg [13:0] k = 0;
     reg [5:0] gap = 0;
     reg [31:0] crc = 0;
-    reg bank = 0; reg [31:0] ts0 = 0;
+    reg [31:0] ts0 = 0;
     reg [15:0] n_txr = 0;
     assign n_tx = n_txr;
     // configuration du flux figée au départ de chaque paquet (une reprogrammation en cours
@@ -371,14 +380,16 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     wire ten = tct[4];
     // L'octet émis est préparé d'avance : pendant les 8 cycles d'un octet, l'octet d'indice `ni`
     // (le suivant) est lu dans l'en-tête ou le tampon d'émission puis rangé dans `bnext`.
-    wire [10:0] L = 11'd48 + {nch, {(LGF+2){1'b0}}};     // longueur sans FCS
+    wire [10:0] L = 11'd48 + (lg == 2'd0 ? {2'b0, nch, 5'b0} : lg == 2'd1 ? {1'b0, nch, 6'b0} : {nch, 7'b0});   // sans FCS
     reg [13:0] kf = 0, kf16 = 0;                         // fin des données, fin du FCS (en dibits)
     reg [11:0] ni = 0, nsi = 0;                          // octet suivant, et son rang dans les échantillons
-    wire [31:0] cfgs = cfg >> {nsi[LGF+4:LGF+2], 2'b00};
+    wire [2:0] tch = lg == 2'd0 ? nsi[7:5] : lg == 2'd1 ? nsi[8:6] : nsi[9:7];       // voie du paquet
+    wire [4:0] tpos = lg == 2'd0 ? {2'b0, nsi[4:2]} : lg == 2'd1 ? {1'b0, nsi[5:2]} : nsi[6:2];
+    wire [31:0] cfgs = cfg >> {tch, 2'b00};
     wire [3:0] chn = cfgs[3:0];
     reg [31:0] tbq = 0; reg zq = 0; reg [7:0] hbq = 0, tsbq = 0; reg [11:0] ni1 = 0, nsi1 = 0;
     always @(posedge clk) begin
-        tbq <= tb[{bank, chn[2:0], nsi[LGF+1:2]}];
+        tbq <= tb[{chn[2:0], ts0[5:0] + {1'b0, tpos}}];
         zq <= chn[3];
         hbq <= hdr[{tslot, ni[5:0]}];
         tsbq <= ts0 >> {ni[1:0], 3'b000};
@@ -403,7 +414,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     wire [1:0] dd = bcur[1:0];
     always @(posedge clk) begin
         gos <= {gos[1:0], go};
-        if (gos[2] != gos[1]) begin pend <= 1; tslot <= 0; bank <= gbank; ts0 <= gts; end
+        if (gos[2] != gos[1]) begin pend <= 1; tslot <= 0; ts0 <= gts; end
         if (tx_en) begin
             if (!act) begin
                 txen <= 0; txd <= 0;

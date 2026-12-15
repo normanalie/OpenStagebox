@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Vérifie le banc du chemin audio (sim/tb_audio.v) : format des paquets émis, puis signal
-retrouvé sur les sorties après rebouclage, et les flux émis 1 à 3. Usage : test_audio.py <dossier du banc>"""
+retrouvé sur les sorties après rebouclage, et les flux émis 1 à 3.
+Usage : test_audio.py <dossier du banc> [échantillons par paquet : 8, 16 (défaut) ou 32]"""
 import math
 import struct
 import sys
 import zlib
 
-FPP, LAT, TOKEN, STREAM = 16, 48, 0x12345678, 7
+FPP = int(sys.argv[2]) if len(sys.argv) > 2 else 16
+LAT, TOKEN, STREAM = 80 if FPP == 32 else 48, 0x12345678, 7
 TONE = [round(0x200000 * math.sin(2 * math.pi * i / 32)) >> 2 for i in range(32)]     # -24 dB
 
 
@@ -16,7 +18,7 @@ def main():
     # une ligne par trame complète ; la dernière, coupée par la fin de la simulation, est écartée
     every = [bytes.fromhex(x) for x in open(d + '/audio_tx.txt').read().split('\n')[:-1]]
     ok_crc = all(zlib.crc32(f[:-4]) == struct.unpack('<I', f[-4:])[0] for f in every)
-    checks.append(('CRC des %d paquets émis' % len(every), ok_crc and len(every) > 200))
+    checks.append(('CRC des %d paquets émis' % len(every), ok_crc and len(every) > 100))
     frames = [f for f in every if f[5] == 0x01]                                   # flux 0, rebouclé
     others = {k: [f for f in every if f[5] == 0x10 + k] for k in (1, 2, 3)}
     checks.append(('paquets des flux 0 à 3 dans l\'ordre, un de chaque par période',

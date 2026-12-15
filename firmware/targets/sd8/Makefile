@@ -1,6 +1,7 @@
 # SD8 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
 # The bitstream itself needs ISE 14.7: `make firmware DEVICE=sd8` at the repository root.
 B := build
+plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
 REPO := ../../..
 PYTHON ?= python3
 HARNESS := $(REPO)/drivers/waves-lv1/tests/host_harness.c
@@ -42,11 +43,13 @@ test-mac:
 	  grep -q '^OK' $(B)/sim/tb_mac_$$lw.log || exit 1; \
 	done
 
-test-audio:
-	@mkdir -p $(B)/audio
-	iverilog -g2005 -DSIM -o $(B)/audio/tb.vvp sim/tb_audio.v rtl/audio/audio.v
-	cd $(B)/audio && vvp -n tb.vvp > /dev/null
-	$(PYTHON) tests/sim/test_audio.py $(B)/audio
+# Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2).
+test-audio: test-audio-0 test-audio-1 test-audio-2
+test-audio-%:
+	@mkdir -p $(B)/audio$*
+	iverilog -g2005 -DSIM -DLG=$* -o $(B)/audio$*/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audio$* && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audio$* $(word $(call plus1,$*),8 16 32)
 
 test-adda:
 	@mkdir -p $(B)/adda

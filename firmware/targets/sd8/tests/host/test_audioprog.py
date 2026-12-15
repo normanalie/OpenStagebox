@@ -71,8 +71,8 @@ checks = [
     ('flux reçus : source (3 derniers octets) et numéro', last[4] == 0x800100AA and last[5] == 0x810C0B0A),
     ('carte : flux 0 rang 0 -> DAC 0, flux 1 rangs 0, 1, 2 -> DAC 4, 5, 7 (sortie IOX 9 = casque 1 D) ;'
      ' sortie IOX 6 ignorée', maps == {0x008, 0x10C, 0x11D, 0x12F}),
-    ('jeton, décalage nul en maître, retard 48, réception active',
-     last[3] == TOKEN and last[1] == 0 and last[2] == 48 and last[0] == 1),
+    ('jeton, décalage nul en maître, retard 48, 16 échantillons, réception active',
+     last[3] == TOKEN and last[1] == 0 and last[2] == 0x130 and last[0] == 1),
 ]
 regs, ntx, nrx = run(exe, b, slave=1)
 checks.append(('esclave : décalage = celui du maître', [v for a, v in regs if a == 1][-1] == 0x12345))
@@ -80,6 +80,21 @@ checks.append(('esclave : décalage = celui du maître', [v for a, v in regs if 
 # doit y être daté aussi (bogue relevé sur carte face à un vrai maître d'horloge, 2026-12-14).
 regs, ntx, nrx = run(exe, b, slave=2)
 checks.append(('maître après esclave : décalage gardé, comme les balises', [v for a, v in regs if a == 1][-1] == 0x777))
+# Autres tailles : celle du premier flux vaut pour toute la configuration.
+for fpp, reg2 in ((8, 0x030), (32, 0x250)):
+    b2 = body([tx(MASTER, 0, 5, [0, 1], fpp=fpp), tx(SERV, 1, 6, [2], fpp=16), tx(SERV, 2, 7, [3], fpp=fpp)],
+              [rx(MASTER, 0, [(0, 0)], fpp=fpp), rx(SERV, 1, [(0, 1)], fpp=16)])
+    regs, ntx, nrx = run(exe, b2)
+    l2 = {}
+    h2 = {k: bytearray(48) for k in range(4)}
+    for a, v in regs:
+        if a == 13:
+            h2[v >> 14 & 3][v >> 8 & 63] = v & 0xFF
+        elif a != 12:
+            l2[a] = v
+    checks.append(('%d échantillons : flux de cette taille seulement, registre 2, en-tête' % fpp,
+                   (ntx, nrx) == (2, 1) and l2[2] == reg2 and struct.unpack_from('<HH', h2[0], 44) == (fpp, 5)
+                   and struct.unpack_from('<HH', h2[1], 44) == (fpp, 7)))
 regs, ntx, nrx = run(exe, b, rate=96000)
 checks.append(('96 kHz : tout coupé', (ntx, nrx) == (0, 0) and all(v == 0 for a, v in regs if a in (0, 8, 9, 10, 11))))
 for name, ok in checks:

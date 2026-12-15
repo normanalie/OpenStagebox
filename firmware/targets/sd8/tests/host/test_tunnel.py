@@ -9,8 +9,8 @@
    Écart voulu : la sous-commande 0x06 (table de repli d'horloge) est un écho d'après les
    directives, sim_tunnel rend des zéros ; vérifiée contre les directives.
  - Capacités (stream.get_caps, § 1 quater) : 4 fréquences par défaut, 2 (44,1 et 48 kHz) avec
-   SG_RATES=2, en SD8 comme en IOX ; limites du bloc audio : 4 flux émis et 4 reçus, 16 échantillons
-   par paquet (Issue 1).
+   SG_RATES=2, en SD8 comme en IOX ; limites du bloc audio : 4 flux émis et 4 reçus, 8 à 32
+   échantillons par paquet (Issue 1).
 """
 import os, random, struct, subprocess, sys
 
@@ -86,7 +86,7 @@ def main():
         for ident, io in (('SD8', (8, 8)), ('IOX', (12, 10))):
             c = bench(prog, [caps], ident)[0][0][36:]
             rates = [struct.unpack_from('<IIHHHH', c, 36 + 16 * i) for i in range(n)]
-            ok = struct.unpack_from('<6H', c, 8) == (4, 4, 16, 16, 16, 16) and struct.unpack_from('<H', c, 34)[0] == n and len(c) == 36 + 16 * n \
+            ok = struct.unpack_from('<6H', c, 8) == (4, 4, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == n and len(c) == 36 + 16 * n \
                 and rates == [(1, r, 0, io[0], 0, io[1]) for r in (44100, 48000, 88200, 96000)[:n]]
             print('get_caps %s, %d fréquences : %s' % (ident, n, 'conforme' if ok else 'FAUX ' + c.hex()))
             if not ok:
