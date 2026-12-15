@@ -42,7 +42,7 @@ const struct sg_identity sg_id_sd8 = {
     .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
     .inputs = 8, .outputs = 8, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },
     .prop_id = 0, .prop_value = 0, .prop_default = 0, .prop_echo = 0, .prop_gateway = 1,
-    .tunnel = TUN_SD8, .mac_mode = 0x38,
+    .tunnel = TUN_SD8, .mac_mode = 0x38, .hw_limits = 1,
 };
 
 /* IOX : valeurs déduites du module et du firmware IOX (version 1.17.26) et de l'IOC. Sortie IOX
@@ -56,7 +56,7 @@ const struct sg_identity sg_id_iox = {
     .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
     .inputs = 12, .outputs = 10, .dac_out = { 0, 1, 2, 3, 4, 5, 8, 9 },
     .prop_id = 0x0a, .prop_value = 2, .prop_default = 1, .prop_echo = 1, .prop_gateway = 1,
-    .tunnel = TUN_IOX, .mac_mode = 0x49,
+    .tunnel = TUN_IOX, .mac_mode = 0x49, .hw_limits = 1,
 };
 
 /* DiGiGrid D (WavesProtocol) : étalon des tests. */
@@ -332,6 +332,22 @@ static void cfg_skip_tx(struct cfg_it *it)
     while (it->i < it->ntx && cfg_next_tx(it, &e, &n)) ;
 }
 
+/* Taille des paquets d'un flux connue du bloc audio (8, 16 ou 32) : code de 2 bits du registre 18
+ * (0 : 8, 1 : 16, 2 : 32), 3 sinon. Chaque flux a la sienne : le serveur de LV1 suit son tampon
+ * réseau, le pilote SoundGrid du PC reste à 32. */
+static unsigned fpp_code(unsigned f) { return f == 8 ? 0 : f == 16 ? 1 : f == 32 ? 2 : 3; }
+
+/* Règle unique d'acceptation des flux, pour la programmation du bloc audio et pour les résultats
+ * de set_config. `taken` : flux du même sens déjà retenus avant celui-ci, dans l'ordre du set_config. */
+static int tx_accepted(const uint8_t *e, unsigned n, unsigned taken)
+{
+    return taken < SG_MAX_TX && n >= 1 && n <= SG_MAX_CH && fpp_code(get16(e + 12)) < 3;
+}
+static int rx_accepted(const uint8_t *e, unsigned taken)
+{
+    return taken < SG_MAX_RX && fpp_code(get16(e + 10)) < 3;
+}
+
 /* ------------------------------------------------------------------ requêtes */
 
 static int has_service(const sg_t *s, unsigned svc)
@@ -345,11 +361,19 @@ static const uint8_t CAPS[] = {       /* stream.get_caps du DiGiGrid D ; les com
     0x10,0x00, 0xf0,0x01, 0x02,0x00,0x00,0x00, 0x40,0x00, 0xb0,0x04, 0x00,0x00, 0x04,0x00 };
 static const uint32_t RATES[] = { 44100, 48000, 88200, 96000 };
 
+/* Mots 8 et 10 : flux émis et reçus au plus ; 12 et 14 : échantillons par paquet émis, minimum et
+ * maximum ; 16 et 18 : de même en réception (lecture qu'en fait LV1 ; sur le D, 4 et 4 coïncident
+ * avec ses voies). Avec hw_limits, les limites du bloc audio (8 à 32 échantillons : les valeurs du
+ * D, gardées) ; sinon les voies, comme la référence. */
 static uint8_t *body_caps(const sg_t *s, uint8_t *b)
 {
     unsigned in = s->id->inputs, outs = s->id->outputs;
     memcpy(b, CAPS, sizeof CAPS);
-    put16(b + 8, in); put16(b + 10, outs);
+    if (s->id->hw_limits) {
+        put16(b + 8, SG_MAX_TX); put16(b + 10, SG_MAX_RX);
+    } else {
+        put16(b + 8, in); put16(b + 10, outs);
+    }
     put16(b + sizeof CAPS - 2, SG_RATES);                /* rate_count, dernier u16 de CAPS */
     b += sizeof CAPS;
     for (unsigned i = 0; i < SG_RATES; i++, b += 16) {
@@ -580,11 +604,25 @@ static uint8_t *body_set_config(sg_t *s, uint8_t *b, const uint8_t *q, unsigned 
     con_puts("set_config "); con_hex(token, 8); con_puts(" tx "); con_hex(ntx, 2); con_puts(" rx "); con_hex(nrx, 2); con_putc('\n');
     put32(b, OK); put32(b + 4, version); put32(b + 8, token); put16(b + 12, ntx); put16(b + 14, nrx);
     b += 16;
-    for (unsigned i = 0; i < ntx && b + 2 <= OUT_END; i++, b += 2) put16(b, 0);
-    cfg_skip_tx(&it);
+    /* Résultat par flux : 0 ; 0x0b pour un flux reçu de drapeaux 0x0380 (comme le D) ; avec
+     * hw_limits, SG_STREAM_REFUSED pour un flux que le bloc audio ne prendra pas (même règle que
+     * sg_audio_program). Une entrée illisible (set_config tronqué) est refusée aussi. */
+    unsigned taken = 0, hw = s->id->hw_limits;
+    for (unsigned i = 0; i < ntx && b + 2 <= OUT_END; i++, b += 2) {
+        unsigned res = 0;
+        if (hw) {
+            if (cfg_next_tx(&it, &e, &n) && tx_accepted(e, n, taken)) taken++;
+            else res = SG_STREAM_REFUSED;
+        }
+        put16(b, res);
+    }
+    cfg_begin(s, &it); cfg_skip_tx(&it); taken = 0;
     for (unsigned i = 0; i < nrx && b + 2 <= OUT_END; i++, b += 2) {
         unsigned res = 0;
-        if (cfg_next_rx(&it, &e, &n) && get16(e + 12) == ROUTED_RX_FLAGS) res = 0x0b;
+        if (cfg_next_rx(&it, &e, &n)) {
+            if (hw && !rx_accepted(e, taken)) res = SG_STREAM_REFUSED;
+            else { taken++; if (get16(e + 12) == ROUTED_RX_FLAGS) res = 0x0b; }
+        } else if (hw) res = SG_STREAM_REFUSED;
         put16(b, res);
     }
     if (s->has_master && !s->is_master) {
@@ -939,35 +977,40 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
     static const uint8_t sghdr[14] = { 0x01,0x05,0x03,0x00,0x01,0x10,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x00 };
     struct cfg_it it; const uint8_t *e; unsigned n, ntx = 0, nrx = 0;
     sg_audio_reg(0, 0);                                   /* réception coupée */
-    sg_audio_reg(8, 0); sg_audio_reg(9, 0);               /* émission coupée */
+    for (unsigned i = 0; i < SG_HW_TX; i++) sg_audio_reg(8 + i, 0);   /* émission coupée */
     for (unsigned i = 4; i < 8; i++) sg_audio_reg(i, 0);
     if (!s->running || s->running != s->token || s->rate > 50000) {
         sg_audio_reg(0, test << 8);
         return 0;
     }
+    unsigned lgs = 0, f32 = 0;                            /* registre 18 ; un flux reçu de 32 ? */
     cfg_begin(s, &it);
     while (cfg_next_tx(&it, &e, &n)) {
-        if (ntx >= 2 || n == 0 || n > 8 || get16(e + 12) != 16) continue;
+        if (!tx_accepted(e, n, ntx)) continue;
+        unsigned fpp = get16(e + 12);
+        lgs |= fpp_code(fpp) << (2 * ntx);
         uint8_t h[48];
         memset(h, 0, sizeof h);
         memcpy(h, e, 6); memcpy(h + 6, s->mac, 6); h[12] = 0x89; h[13] = 0x08;
         memcpy(h + 14, sghdr, 14);
         put32(h + 28, s->running);
-        put16(h + 44, 16); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
+        put16(h + 44, fpp); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
         for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
         uint32_t cfg = 0;
         for (unsigned k = 0; k < 8; k++) {
             unsigned in = k < n ? get16(e + 20 + 2 * k) : 8;
             cfg |= (uint32_t)(in < 8 ? in : 8) << (4 * k);
         }
-        sg_audio_reg(14 + ntx, cfg);
+        sg_audio_reg(ntx < 2 ? 14 + ntx : 16 + ntx - 2, cfg);   /* voies : 14, 15, 16, 17 */
         sg_audio_reg(8 + ntx, 0x10 | n);
         ntx++;
     }
     cfg_skip_tx(&it);
     for (unsigned k = 0; k < 64; k++) sg_audio_reg(12, k << 4);            /* carte vidée */
     while (cfg_next_rx(&it, &e, &n)) {
-        if (nrx >= 4 || get16(e + 10) != 16) continue;
+        if (!rx_accepted(e, nrx)) continue;
+        lgs |= fpp_code(get16(e + 10)) << (8 + 2 * nrx);
+        if (get16(e + 10) == 32) f32 = 1;
         sg_audio_reg(4 + nrx, 0x80000000u | (uint32_t)(get16(e + 6) & 0x7f) << 24 |
                      (uint32_t)e[3] | (uint32_t)e[4] << 8 | (uint32_t)e[5] << 16);
         for (unsigned k = 0; k < n && k < 16; k++) {
@@ -979,7 +1022,10 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
     }
     sg_audio_reg(3, s->running);
     sg_audio_reg(1, sg_audio_offset(s));
-    sg_audio_reg(2, 48);
+    /* Retard de lecture : 48 échantillons, 80 si un flux reçu a des paquets de 32 (doit rester sous
+     * 128 - le plus grand fpp reçu ; 80 n'est pas mesuré). Tailles des paquets : registre 18. */
+    sg_audio_reg(18, lgs);
+    sg_audio_reg(2, f32 ? 80u : 48u);
     sg_audio_reg(0, 1 | test << 8);
     return ntx << 8 | nrx;
 }
