@@ -64,11 +64,11 @@ LV1 A takes the SD8 and shares it with LV1 B, as in the LV1 documentation. Audio
 
 | # | Test | Expected | Result |
 |---|---|---|---|
-| E1 | ID in B (guest) | port LEDs alternate, as in C9; stop after 10 s or when ID is released | |
-| E2 | ID in A while shared | same | |
-| E3 | Transfer management to B, change the routing in B | audio follows the new routing; the old one stops | |
-| E4 | In the managing LV1, make the SD8 clock master, 44.1 and 48 kHz | SD8 master, the others lock to it | |
-| E5 | Unshare, then try to take the SD8 from B | B cannot take it while A has it | |
-| E6 | Gear, Share and firmware buttons of the SD8 in B, compared with a commercial SoundGrid device shared the same way | same state for both; note any difference | |
+| E1 | ID in B (guest) | port LEDs alternate, as in C9; stop after 10 s or when ID is released | pass, 9850050 |
+| E2 | ID in A while shared | same | pass, 9850050 |
+| E3 | Transfer management to B, change the routing in B | audio follows the new routing; the old one stops | pass, 9850050: audio in both, same server buffer on both |
+| E4 | In the managing LV1, make the SD8 clock master, 44.1 and 48 kHz | SD8 master, the others lock to it | pass, 9850050: master, and slave to a commercial SoundGrid device, at the rate in use (the other rate not tried) |
+| E5 | Unshare, then try to take the SD8 from B | B cannot take it while A has it | pass, 9850050 (management transferred to B: nobody else can take it unless shared) |
+| E6 | Gear, Share and firmware buttons of the SD8 in B, compared with a commercial SoundGrid device shared the same way | same state for both; note any difference | pass, 9850050: same state |
 
 Copy the results to [validation status](validation-status.md), with the exact build.

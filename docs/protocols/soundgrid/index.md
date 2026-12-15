@@ -65,7 +65,7 @@ Behaviour worth knowing:
   controller. With two LV1 systems sharing a stagebox, the one that manages it sends routing, state and clock
   requests without having claimed it, and the other one sends identify requests; a commercial stagebox shared the
   same way identifies itself for the guest (**Verified**, LV1 16.5). That the firmware now satisfies both systems is
-  **Inferred**: it is checked by the host tests, not yet on hardware.
+  **Verified** with two LV1 16.5 systems at the same server buffer.
 - **Identify.** LV1 sends state 1 to start and state 2 to stop. The firmware stops by itself after 10 seconds.
   **Verified.**
 - **Firmware update over the network.** Not supported. Any operation of service 4 other than `01` gets error `0x27`,

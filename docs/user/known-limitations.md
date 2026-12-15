@@ -29,7 +29,9 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 - Several SD8 on one network are designed for, but not tried.
 - **Two LV1 systems sharing one SD8 do not work with firmware 1.1.1.** ID from the guest LV1 does nothing, a transfer
   of management keeps the old routing, and making the SD8 clock master from the managing LV1 leaves the network
-  without a master. The next firmware accepts these requests; it has not been tried on hardware yet.
+  without a master. The next firmware accepts these requests, and sharing works with it when both LV1 systems use the
+  same server buffer (tried 2026-12-15). With different buffers, the SD8 would have to send two packet sizes at once,
+  which this firmware does not do.
 
 ## LV1
 
