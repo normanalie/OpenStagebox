@@ -74,7 +74,8 @@ SD8 from LV1: the package contains only a blank image, and the firmware refuses 
 | Public build, with an original drawing instead of the earlier front-panel picture | same code, but **this rebuilt DLL has not been loaded by LV1 yet** |
 | Meters in the panel, with a real SD8 | not recorded |
 | Touch on a real touch screen | not tried; the contact logic is tested without a screen |
-| Two or more SD8 on one network; two LV1 hosts sharing one SD8 | not tried |
+| Two or more SD8 on one network | not tried |
+| Two LV1 hosts sharing one SD8 | tried with firmware 1.1.1: the LV1 that did not claim the SD8 is refused (no ID from the guest, routing and clock changes ignored). Next firmware: works with both LV1 systems at the same server buffer (2026-12-15) |
 | 88.2 and 96 kHz | no audio, and LV1 gives no warning |
 
 Without the module, LV1 has no description for the pair (11, 216). Set the selector to A17-24 to use the stagebox as a
