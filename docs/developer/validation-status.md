@@ -38,6 +38,8 @@ commercial SoundGrid stagebox.
 | Jitter, latency, noise, crosstalk | **Pending** | |
 | Continuous operation for hours | **Pending** | |
 | Second SD8, several on one network | **Pending** | |
+| Two LV1 systems sharing one SD8 | **Hardware**, fails with 1.1.1 | requests from the LV1 that did not claim the SD8 get `0x16`: ID from the guest does nothing, a management transfer keeps the old routing, making the SD8 clock master from the managing LV1 leaves no master |
+| Requests accepted from a controller that did not claim the SD8 | **Software** | host tests of the next firmware; **Pending** on hardware |
 
 Automated firmware tests (`make test`) run the control plane against the WavesProtocol reference, the tunnel against the
 driver's simulated SD8, the clock loop, the mode selection, and simulations of the FPGA blocks and of the complete
