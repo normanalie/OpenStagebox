@@ -31,6 +31,7 @@ commercial SoundGrid stagebox.
 | 48 V | **Hardware**, partial | about 48 V measured on input 1; other inputs, and the return to 0 V, not measured |
 | Clock master, 44.1 and 48 kHz | **Hardware** | |
 | Clock slave of another device, 44.1 and 48 kHz | **Hardware** | one silent start at 44.1 kHz, not reproduced |
+| Clock master moved from the SD8 to another device | **Hardware**, fails; fix **Simulated** | test build 6d541e6, LV1 16.5, 2026-12-15: the SD8 answers LV1's hand-over request with 0 forever and the network is left with no master (issue 9). 1.1.1 has the same rule. The fix passes the host tests; hardware checklist C11 pending |
 | Identify LEDs | **Hardware** | |
 | Other LED patterns | **Simulated** | not recorded one by one |
 | 88.2 and 96 kHz | **Hardware** | no audio, by design; LV1 gives no warning |
