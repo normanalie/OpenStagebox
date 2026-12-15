@@ -16,8 +16,10 @@
 // (compteur du maître - lat). Une sortie qui n'a rien reçu depuis 255 échantillons est muette.
 //
 // Émission : à chaque échantillon les 8 entrées sont converties en flottant et rangées ; tous
-// les FPP échantillons, chaque flux d'émission actif part : 48 octets d'en-tête préparés par le
-// processeur (la date y est insérée), puis les voies listées.
+// les FPP échantillons, chacun des 4 flux d'émission, s'il est actif, part à son tour : 48 octets
+// d'en-tête préparés par le processeur (la date y est insérée), puis les voies listées. À 100 Mb/s,
+// 4 paquets de 8 voies durent environ 190 us, moins que les 333 us d'un paquet à 48 kHz : la
+// banque lue est toujours finie avant d'être réécrite.
 //
 // Les conversions flottant <-> 24 bits se font toutes à 16 MHz, où le temps ne manque pas.
 // Écrit pour XST (Spartan-3A) : pas d'écriture à indice variable dans un vecteur, mémoires
@@ -75,17 +77,18 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     //  1 E : décalage (compteur du maître = st + décalage)      2 E : retard de lecture (7 bits)
     //  3 E : jeton attendu en réception
     //  4 à 7 E : flux reçu i : bit 31 valide, [30:24] numéro de flux, [23:0] fin de l'adresse source
-    //  8, 9 E : flux émis 0 et 1 : bit 4 actif, [3:0] nombre de voies
+    //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies
     // 12 E : carte de réception {flux[1:0], position[3:0], valide, sortie[2:0]}
-    // 13 E : octet d'en-tête d'émission {flux, rang[5:0], octet[7:0]}
-    // 14, 15 E : voies des flux émis 0 et 1 : 8 x 4 bits (entrée, ou 8 à 15 pour du silence)
-    // 16 à 31 L : crêtes depuis la dernière lecture (16 à 23 entrées, 24 à 31 sorties)
+    // 13 E : octet d'en-tête d'émission {flux[1:0], rang[5:0], octet[7:0]}
+    // 14, 15, 16, 17 E : voies des flux émis 0, 1, 2, 3 : 8 x 4 bits (entrée, ou 8 à 15 pour du silence)
+    // 16 à 31 L : crêtes depuis la dernière lecture (16 à 23 entrées, 24 à 31 sorties) ; l'écriture
+    //   de 16 et 17 ne touche pas aux crêtes
     reg [15:0] ctl = 0;
     reg [31:0] off = 0, token = 0;
     reg [6:0] lat = 7'd48;
     reg [31:0] rs0 = 0, rs1 = 0, rs2 = 0, rs3 = 0;
-    reg [31:0] tcfg0 = 0, tcfg1 = 0;
-    reg [4:0] tctl0 = 0, tctl1 = 0;
+    reg [31:0] tcfg0 = 0, tcfg1 = 0, tcfg2 = 0, tcfg3 = 0;
+    reg [4:0] tctl0 = 0, tctl1 = 0, tctl2 = 0, tctl3 = 0;
     always @(posedge c16) if (reg_we) begin
         case (reg_a)
             5'd0: ctl <= reg_wd[15:0];
@@ -98,24 +101,28 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
             5'd7: rs3 <= reg_wd;
             5'd8: tctl0 <= reg_wd[4:0];
             5'd9: tctl1 <= reg_wd[4:0];
+            5'd10: tctl2 <= reg_wd[4:0];
+            5'd11: tctl3 <= reg_wd[4:0];
             5'd14: tcfg0 <= reg_wd;
             5'd15: tcfg1 <= reg_wd;
+            5'd16: tcfg2 <= reg_wd;
+            5'd17: tcfg3 <= reg_wd;
             default: ;
         endcase
     end
     // Mémoires de configuration (LUT) : écrites à 16 MHz, lues sans horloge dans le domaine clk.
     // Elles ne changent que pendant une reprogrammation, réception et émission coupées.
     reg [3:0] map [0:63];
-    reg [7:0] hdr [0:127];
+    reg [7:0] hdr [0:255];
     integer q;
 `ifdef SIM
     initial begin
         for (q = 0; q < 64; q = q + 1) map[q] = 0;
-        for (q = 0; q < 128; q = q + 1) hdr[q] = 0;
+        for (q = 0; q < 256; q = q + 1) hdr[q] = 0;
     end
 `endif
     always @(posedge c16) if (reg_we && reg_a == 5'd12) map[reg_wd[9:4]] <= reg_wd[3:0];
-    always @(posedge c16) if (reg_we && reg_a == 5'd13) hdr[reg_wd[14:8]] <= reg_wd[7:0];
+    always @(posedge c16) if (reg_we && reg_a == 5'd13) hdr[reg_wd[15:8]] <= reg_wd[7:0];
 
     // ---------------------------------------------------------------- réception (clk)
     reg [31:0] jb [0:1023];              // tampon de gigue : 8 sorties x 128 dates (bloc RAM)
@@ -341,7 +348,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
 
     // ---------------------------------------------------------------- émission (clk)
     reg [2:0] gos = 0;
-    reg pend = 0; reg tslot = 0;         // paquet à émettre, flux en cours
+    reg pend = 0; reg [1:0] tslot = 0;   // paquet à émettre, flux en cours
     reg act = 0;
     reg [13:0] k = 0;
     reg [5:0] gap = 0;
@@ -352,7 +359,14 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
     // configuration du flux figée au départ de chaque paquet (une reprogrammation en cours
     // d'émission ne tronque pas la trame)
     reg [31:0] cfg = 0; reg [4:0] tctq = 0;
-    wire [4:0] tct = act ? tctq : (tslot ? tctl1 : tctl0);
+    reg [4:0] tctl_s; reg [31:0] tcfg_s;                 // réglages du flux `tslot`
+    always @* case (tslot)
+        2'd0: begin tctl_s = tctl0; tcfg_s = tcfg0; end
+        2'd1: begin tctl_s = tctl1; tcfg_s = tcfg1; end
+        2'd2: begin tctl_s = tctl2; tcfg_s = tcfg2; end
+        default: begin tctl_s = tctl3; tcfg_s = tcfg3; end
+    endcase
+    wire [4:0] tct = act ? tctq : tctl_s;
     wire [3:0] nch = tct[3:0];
     wire ten = tct[4];
     // L'octet émis est préparé d'avance : pendant les 8 cycles d'un octet, l'octet d'indice `ni`
@@ -395,9 +409,9 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
                 txen <= 0; txd <= 0;
                 if (gap != 0) gap <= gap - 1'b1;
                 else if (pend && !ten) begin         // flux inactif : au suivant
-                    if (tslot) begin pend <= 0; tx_hold <= 0; end else tslot <= 1;
+                    if (tslot == 2'd3) begin pend <= 0; tx_hold <= 0; end else tslot <= tslot + 1'b1;
                 end else if (pend && !tx_hold) tx_hold <= 1;          // d'abord retenir l'émetteur du processeur
-                else if (pend && txq_idle) begin act <= 1; cfg <= tslot ? tcfg1 : tcfg0; tctq <= tslot ? tctl1 : tctl0; k <= 0; crc <= 32'hFFFFFFFF; ni <= 0; nsi <= 12'hFD0; end
+                else if (pend && txq_idle) begin act <= 1; cfg <= tcfg_s; tctq <= tctl_s; k <= 0; crc <= 32'hFFFFFFFF; ni <= 0; nsi <= 12'hFD0; end
                 else if (!pend) tx_hold <= 0;
             end else begin
                 k <= k + 1'b1;
@@ -413,7 +427,7 @@ module audio #(parameter LGF = 4)(      // 2^LGF échantillons par paquet
                 else begin
                     txen <= 0; txd <= 0; act <= 0; gap <= 6'd48;
                     n_txr <= n_txr + 1'b1;
-                    if (tslot) pend <= 0; else tslot <= 1;
+                    if (tslot == 2'd3) pend <= 0; else tslot <= tslot + 1'b1;
                 end
             end
         end

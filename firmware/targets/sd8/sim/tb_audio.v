@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
 // Banc du chemin audio : le signal de test est émis en paquets SoundGrid, les paquets sont
-// rebouclés sur la réception, et les sorties doivent rendre le signal, retardé.
+// rebouclés sur la réception, et les sorties doivent rendre le signal, retardé. Les flux émis 1
+// à 3 vont à d'autres adresses (02:53:44:38:00:11 à 13, flux 8 à 10) : la réception les ignore.
 // Écrit audio_tx.txt (une trame émise par ligne, FCS compris) et audio_dac.txt (une ligne par
 // échantillon : compteur du maître, 8 entrées vues par l'émission, 8 sorties).
 module tb_audio;
@@ -36,8 +37,8 @@ module tb_audio;
     task rdpk(input [3:0] n, output [31:0] v);           // lecture d'une crête (la remet à zéro)
         begin @(posedge c16); #1 re = 1; ra = {1'b1, n}; @(posedge c16); #1 re = 0; v = rd; end
     endtask
-    task hdr(input slot, input [5:0] i, input [7:0] b);
-        wr(13, {17'b0, slot, i, b});
+    task hdr(input [1:0] slot, input [5:0] i, input [7:0] b);
+        wr(13, {16'b0, slot, i, b});
     endtask
 
     // trames émises, octet par octet
@@ -59,7 +60,7 @@ module tb_audio;
         $fwrite(fd, "\n");
     end
 
-    reg [47:0] eth_dst; integer i; integer fp; reg [31:0] pv;
+    reg [47:0] eth_dst; integer i, j; integer fp; reg [31:0] pv;
     reg [7:0] h [0:47];
     initial begin
         ft = $fopen("audio_tx.txt", "w"); fd = $fopen("audio_dac.txt", "w");
@@ -74,6 +75,8 @@ module tb_audio;
         h[44] = 8'd16; h[46] = 8'h07;
         #2000;
         for (i = 0; i < 48; i = i + 1) hdr(0, i, h[i]);
+        for (j = 1; j < 4; j = j + 1)
+            for (i = 0; i < 48; i = i + 1) hdr(j, i, i == 5 ? 8'h10 + j : i == 46 ? 8'd7 + j : h[i]);
         wr(1, 32'd5000);                                 // compteur du maître = st + 5000
         wr(2, 32'd48);                                   // retard de lecture
         wr(3, 32'h12345678);
@@ -84,6 +87,12 @@ module tb_audio;
         wr(12, {22'b0, 2'd0, 4'd2, 1'b1, 3'd1});
         wr(14, {20'b0, 4'd2, 4'd9, 4'd0});               // entrée 0, silence, entrée 2
         wr(8, 32'h13);                                   // flux émis 0 actif, 3 voies
+        wr(15, {28'h8888888, 4'd1});                     // flux 1 : entrée 1
+        wr(9, 32'h11);
+        wr(16, 32'h76543210);                            // flux 2 : les 8 entrées
+        wr(10, 32'h18);
+        wr(17, {24'h888888, 4'd5, 4'd3});                // flux 3 : entrées 3 et 5
+        wr(11, 32'h12);
         wr(0, 32'h5501);                                 // réception ; signal de test sur les entrées 0, 2, 4, 6
         #20000000;                                       // 20 ms : les 16 crêtes (8 entrées, 8 sorties)
         fp = $fopen("audio_pk.txt", "w");

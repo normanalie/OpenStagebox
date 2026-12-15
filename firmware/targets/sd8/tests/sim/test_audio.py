@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Vérifie le banc du chemin audio (sim/tb_audio.v) : format des paquets émis, puis signal
-retrouvé sur les sorties après rebouclage. Usage : test_audio.py <dossier du banc>"""
+retrouvé sur les sorties après rebouclage, et les flux émis 1 à 3. Usage : test_audio.py <dossier du banc>"""
 import math
 import struct
 import sys
@@ -13,9 +13,14 @@ TONE = [round(0x200000 * math.sin(2 * math.pi * i / 32)) >> 2 for i in range(32)
 def main():
     d = sys.argv[1]
     checks = []
-    frames = [bytes.fromhex(x) for x in open(d + '/audio_tx.txt').read().split()]
-    ok_crc = all(zlib.crc32(f[:-4]) == struct.unpack('<I', f[-4:])[0] for f in frames)
-    checks.append(('CRC des %d paquets émis' % len(frames), ok_crc and len(frames) > 50))
+    # une ligne par trame complète ; la dernière, coupée par la fin de la simulation, est écartée
+    every = [bytes.fromhex(x) for x in open(d + '/audio_tx.txt').read().split('\n')[:-1]]
+    ok_crc = all(zlib.crc32(f[:-4]) == struct.unpack('<I', f[-4:])[0] for f in every)
+    checks.append(('CRC des %d paquets émis' % len(every), ok_crc and len(every) > 200))
+    frames = [f for f in every if f[5] == 0x01]                                   # flux 0, rebouclé
+    others = {k: [f for f in every if f[5] == 0x10 + k] for k in (1, 2, 3)}
+    checks.append(('paquets des flux 0 à 3 dans l\'ordre, un de chaque par période',
+                   [f[5] for f in every] == ([0x01, 0x11, 0x12, 0x13] * len(every))[:len(every)]))
     hdr = bytes.fromhex('025344380001001cd1aabbcc8908' '0105' '0300' '0110' '0100' '0100' '00' '00' '0000')
     ok_hdr = all(f[:28] == hdr and struct.unpack_from('<I', f, 28)[0] == TOKEN and f[32:40] == bytes(8)
                  and struct.unpack_from('<HH', f, 44) == (FPP, STREAM) and len(f) == 48 + 3 * 4 * FPP + 4 for f in frames)
@@ -38,6 +43,26 @@ def main():
                 elif v != TONE[(t + phase) % 32]:
                     ok_s = False
     checks.append(('échantillons flottants = signal de test, silence sur la voie absente', ok_s and phase is not None))
+
+    # Flux 1 à 3 : même date que le paquet du flux 0 de la période, en-tête, longueur, voies.
+    # Entrées paires = signal de test, impaires = valeur fixe de l'ADC ((k + 1) << 16).
+    def chan(k, f, i):
+        if k % 2:
+            return [(k + 1) << 16] * FPP
+        t = struct.unpack_from('<I', f, 40)[0]
+        return [TONE[(t + j + phase) % 32] for j in range(FPP)]
+    for k, ins in ((1, [1]), (2, list(range(8))), (3, [3, 5])):
+        fl = others[k]
+        ok = 0 <= len(frames) - len(fl) <= 1 and phase is not None
+        for f0, f in zip(frames, fl):
+            n = len(ins)
+            ok = ok and len(f) == 48 + 4 * FPP * n + 4 and f[6:28] == f0[6:28] and f[28:44] == f0[28:44] \
+                and struct.unpack_from('<HH', f, 44) == (FPP, STREAM + k)
+            if ok and f is not fl[0]:
+                s = struct.unpack('<%df' % (n * FPP), f[48:-4])
+                for c, inp in enumerate(ins):
+                    ok = ok and [round(v * (1 << 23)) for v in s[c * FPP:(c + 1) * FPP]] == chan(inp, f, c)
+        checks.append(('flux émis %d : %d voie(s) %s, date, en-tête, flux %d' % (k, len(ins), ins, STREAM + k), ok))
 
     rows = [[int(x) for x in line.split()] for line in open(d + '/audio_dac.txt')]
     live = [r for r in rows if ts[2] + LAT + 8 <= r[0] < ts[2] + 1000]        # le rebouclage est coupé à 25 ms
