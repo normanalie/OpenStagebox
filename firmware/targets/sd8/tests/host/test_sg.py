@@ -15,6 +15,8 @@ Limites assumées de la comparaison :
    défaut) et reçoit le service 6 ; la réponse firmware et l'écho de bloc sont vérifiés à part ;
  - en identité SD8, de même (nom, 8 x 8, aucune propriété hors du tunnel 0x53) ; la réponse
    firmware et ce qui est propre au SD8 sont vérifiés à part, le tunnel par test_tunnel.py ;
+ - en identités IOX et SD8, l'oracle annonce et applique les limites du bloc audio (voir
+   limited_caps et limited_set_config ci-dessous) ;
  - IOX et SD8 utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
    la carte : le mode IOX doit être l'IOX d'avant à l'adresse près.
  - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
@@ -170,6 +172,40 @@ def init(self, *a, **k):
 FakeD.__init__ = init
 
 
+# Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
+# limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
+# réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
+# chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
+# ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
+# SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
+MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 2)), int(os.environ.get('SG_MAX_RX', 2))
+SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
+
+
+def limited_caps(inputs, outputs):
+    b = bytearray(fake_d.build_caps(inputs, outputs))
+    struct.pack_into('<2H', b, 8, MAX_TX, MAX_RX)
+    return bytes(b)
+
+
+def limited_set_config(dev, src, b, now):
+    r = FakeD.st_set_config(dev, src, b, now)
+    if struct.unpack_from('<I', r)[0]:
+        return r
+    cfg = fake_d.parse_set_config(b)
+    res, taken = [], 0
+    for t in cfg['tx']:
+        ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] in SIZES
+        taken += ok
+        res.append(0 if ok else REFUSED)
+    taken = 0
+    for x in cfg['rx']:
+        ok = taken < MAX_RX and x['fpp'] in SIZES
+        taken += ok
+        res.append((0x0b if x['stream_flags'] == fake_d.ROUTED_RX_FLAGS else 0) if ok else REFUSED)
+    return r[:16] + struct.pack('<%dH' % len(res), *res)
+
+
 def header(ctx, sp, dp, op, mc, cookie=b'\0' * 8, minor=1):
     return struct.pack('<HHBBHHBBH', 0x0501, ctx, 1, minor, sp, dp, op, mc, 0x1234) + cookie
 
@@ -211,6 +247,9 @@ class Scenario:
             fake_d.HANDLERS[(2, 0x16)] = gateway
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
+        if identity != 'D':
+            self.dev.caps = limited_caps(*((8, 8) if identity == 'SD8' else (12, 10)))
+            fake_d.HANDLERS[(1, 0x1e)] = limited_set_config
         self.dev.clock.local = (0.0, self.rnd.getrandbits(32))
         self.ms = 10
         self.cmds, self.expect = [], []
@@ -315,17 +354,17 @@ class Scenario:
 
     def a_set_config(self):
         rnd = self.rnd
-        ntx, nrx = rnd.randrange(4), rnd.randrange(5)
+        ntx, nrx = rnd.randrange(7), rnd.randrange(7)        # jusqu'à 6 : au-delà des 4 du bloc audio
         b = struct.pack('<III6sH16sIHH', 2, rnd.choice(TOKENS), 48000, rnd.choice(MASTERS), 9,
                         rnd.randbytes(16), 1, ntx, nrx)
         for i in range(ntx):
             n = rnd.randrange(9)
-            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([64, 128]),
+            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                             0x80, 0, n) + struct.pack('<%dH' % n, *[rnd.randrange(16) for _ in range(n)])
             b += e + b'\0' * (-len(e) % 4)
         for i in range(nrx):
             n = rnd.randrange(9)
-            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([64, 128]),
+            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                              rnd.choice([0x80, 0x80, 0x0380]), n)
             b += struct.pack('<%dH' % (2 * n), *[rnd.randrange(16) for _ in range(2 * n)])
         self.req(self.ctrl(), 1, 0x1e, b)
@@ -558,7 +597,8 @@ def check_reflash(bench, identity, mac):
 
 def check_sd8(bench, mac):
     """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités 8 x 8."""
+    1.1.1), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
+    voies à chaque fréquence."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
     def prop(pid, sub, data=b''):
@@ -573,13 +613,13 @@ def check_sd8(bench, mac):
     ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
-    ok2 = struct.unpack_from('<HH', c, 8) == (8, 8) and struct.unpack_from('<H', c, 34)[0] == 4 and \
+    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
         all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i) == (1, r, 0, 8, 0, 8) for i, r in enumerate((44100, 48000, 88200, 96000)))
     ok3 = all(b == struct.pack('<IIHH', 0, pid, 0, sub) for b, (pid, sub) in zip(body[2:6], ((0x0a, 1), (0x0a, 4), (0x09, 1), (0x0a, 6))))
     ok4 = body[6][8:16] == struct.pack('<I', 4) + b'SD8 '
     print('SD8 : réponse firmware %s (vendeur %d, appareil %d, version %d.%d.%d)' % (
         'conforme' if ok1 else 'FAUSSE', words[2], words[3], 1, f[8], f[9]))
-    print('SD8 : capacités 8 x 8 à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (
+    print('SD8 : capacités %d x %d flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (MAX_TX, MAX_RX, 
         'conformes' if ok2 else 'FAUSSES', 'oui' if ok3 else 'NON', 'conforme' if ok4 else 'FAUX'))
     return ok1 and ok2 and ok3 and ok4 and check_reflash(bench, 'SD8', mac)
 

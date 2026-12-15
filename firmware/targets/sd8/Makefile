@@ -1,6 +1,7 @@
 # SD8 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
 # The bitstream itself needs ISE 14.7: `make firmware DEVICE=sd8` at the repository root.
 B := build
+plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
 REPO := ../../..
 PYTHON ?= python3
 HARNESS := $(REPO)/drivers/waves-lv1/tests/host_harness.c
@@ -24,9 +25,10 @@ test-preamp:
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/preamptest tests/host/preamptest.c $(HOSTFW)
 	$(PYTHON) tests/host/test_preamp.py $(B)/host/preamptest
 
+# Programmation du bloc audio aux limites matérielles (4 x 4), au-delà des 2 x 2 annoncés.
 test-audioprog:
 	@mkdir -p $(B)/host
-	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=4 -DSG_MAX_RX=4 -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
 	$(PYTHON) tests/host/test_audioprog.py $(B)/host/audioprog
 
 test-servo:
@@ -42,11 +44,22 @@ test-mac:
 	  grep -q '^OK' $(B)/sim/tb_mac_$$lw.log || exit 1; \
 	done
 
-test-audio:
-	@mkdir -p $(B)/audio
-	iverilog -g2005 -DSIM -o $(B)/audio/tb.vvp sim/tb_audio.v rtl/audio/audio.v
-	cd $(B)/audio && vvp -n tb.vvp > /dev/null
-	$(PYTHON) tests/sim/test_audio.py $(B)/audio
+# Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2), then with sizes mixed per stream
+# (stream 0 and reception at 16 or 8, the other transmitted streams at other sizes).
+test-audio: test-audio-0 test-audio-1 test-audio-2 test-audio-mix
+test-audio-mix:
+	@mkdir -p $(B)/audiomix1 $(B)/audiomix2
+	iverilog -g2005 -DSIM -DLG=1 -DLG1=2 -DLG2=0 -DLG3=2 -o $(B)/audiomix1/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix1 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix1 16,32,8,32
+	iverilog -g2005 -DSIM -DLG=0 -DLG1=2 -DLG2=2 -DLG3=2 -o $(B)/audiomix2/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix2 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix2 8,32,32,32
+test-audio-%:
+	@mkdir -p $(B)/audio$*
+	iverilog -g2005 -DSIM -DLG=$* -o $(B)/audio$*/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audio$* && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audio$* $(word $(call plus1,$*),8 16 32)
 
 test-adda:
 	@mkdir -p $(B)/adda
@@ -89,6 +102,8 @@ test-sg:
 	@for id in D IOX SD8; do \
 	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest $$id $$s || exit 1; done; \
 	done
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=1 -DSG_MAX_RX=1 -o $(B)/host/sgtest_1x1 tests/host/sgtest.c $(HOSTFW) -lm
+	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 SD8 $$s || exit 1; done
 
 # 0x53 tunnel against sim_tunnel, the simulated SD8 of the LV1 driver harness; 2 and 4 sample rates.
 test-tunnel:

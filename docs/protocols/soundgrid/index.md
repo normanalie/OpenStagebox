@@ -99,17 +99,23 @@ Frame layout seen with LV1 16.5, without 802.1Q tag. Offsets count from the firs
 | 28 | 4 | token of the running configuration |
 | 32 | 8 | zero |
 | 40 | 4 | sample counter of the first sample, in the time base of the clock master |
-| 44 | 2 | samples per packet: 16 |
+| 44 | 2 | samples per packet: 8, 16 or 32 |
 | 46 | 2 | stream number |
 | 48 | 64 per channel | 32-bit float samples, one channel after the other |
 
-At 48 kHz this makes 3,000 packets per second and per stream.
+At 48 kHz and 16 samples per packet this makes 3,000 packets per second and per stream.
 
 | Hardware limit | Value |
 |---|---|
-| Streams sent | 2, up to 8 channels each |
-| Streams received | 4 |
-| Samples per packet | 16 only; a stream with another size is ignored |
+| Streams sent | 2 announced (the audio block can send 4), up to 8 channels each |
+| Streams received | 2 announced (the audio block can receive 4) |
+| Samples per packet | 8, 16 or 32, chosen per stream; a stream with another size is ignored |
+
+A stream that the hardware will not take gets the result `0x27` in the reply to `stream.set_config`, instead of 0: a
+fifth stream in either direction, a block size other than 8, 16 or 32, a sent stream with no channel or more than 8. The
+streams are counted in the order of the configuration. `0x27` is our choice; how LV1 reacts to a non-zero per-stream
+result is **Unknown**. A received stream with stream flags `0x0380` that is accepted still gets `0x0b`, as on the
+commercial device described by WavesProtocol.
 | Receive delay | about 50 samples, roughly 1 ms at 48 kHz |
 | Converter format | 24 bits |
 | Network | 100 Mb/s full duplex, port A |
@@ -181,5 +187,34 @@ The firmware announces 44.1 and 48 kHz only. Clock and control still follow the 
 88.2 and 96 kHz although it carries no audio (**Verified** by observation). See
 [known limitations](../../user/known-limitations.md).
 
-According to WavesProtocol, controllers also ignore the announced channel count and use the layout of their own device
-module (**External**).
+### `stream.get_caps` reply
+
+Offsets count from the start of the reply body (add 22 for the SoundGrid header). The meaning is the one LV1 gives to
+the fields (**Inferred** from LV1, not from documentation). WavesProtocol labels offsets 8 and 10 as physical
+inputs and outputs: on the commercial device it describes, both are 4, which made that reading look right.
+
+| Offset | Meaning | Firmware sends |
+|---:|---|---|
+| 8 | maximum streams sent (LV1: TX bundles) | 2 (`SG_MAX_TX`) |
+| 10 | maximum streams received (LV1: RX bundles) | 2 (`SG_MAX_RX`) |
+| 12, 14 | samples per packet sent, minimum and maximum | 8, 32 |
+| 16, 18 | samples per packet received, minimum and maximum | 8, 32 |
+| 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
+| 28, 30 | maximum streams and maximum bytes per `set_config` | 64, 1200, copied, not checked |
+| 34 | number of rate entries | 2 |
+| 36 | rate entries, 16 bytes each: kind, rate, first input, inputs, first output, outputs | 8 x 8 (SD8), 12 x 10 (IOX) |
+
+Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
+commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs.
+With a test image announcing 1 and 1, LV1 never sent the SD8 a configuration with more streams: the extra link was not
+created, did not appear in the routing view, and no message was shown (**Verified**, LV1 16.5, one server). The first
+link made keeps the stream. LV1 has a message that names the endpoint and the bundle limit; it did not appear.
+
+The block size range is not enforced by LV1 (**Verified**, LV1 16.5, one server). LV1 sets the samples per packet of
+the streams to and from the server from its Server Network Buffer: 8 for 40 and 56, 16 for 80 and 112, 32 for 160
+and 224. The SoundGrid driver of a computer always uses 32, so one configuration can mix sizes (server at 16, driver at
+32). With the SD8 announcing 16 to 16 (an earlier firmware), LV1 still sent 8 or 32; the SD8 answered `0x27` for each
+stream and LV1 showed no warning. A large commercial stagebox on the same network accepted 8, 16 and 32.
+
+According to WavesProtocol, controllers ignore the announced channel count and use the layout of their own device
+module (**External**). The DiGiGrid D test identity keeps the reference device's values.

@@ -48,9 +48,16 @@ flowchart TB
 
 ### Audio block
 
-Limits: 4 received streams, 2 transmitted streams of up to 8 channels, 16 samples per packet. Received samples are
-placed in the jitter buffer by their timestamp, 48 samples of playback delay by default. An output that receives
-nothing for 255 samples is muted. The CRC of an audio packet is not checked before its samples are stored.
+Limits: the audio block can transmit 4 streams and receive 4, each of up to 8 channels. The firmware announces and
+accepts 2 each way (`SG_MAX_TX`, `SG_MAX_RX` in `fw/sg.h`), the configuration tried on hardware; a test image can set
+other values with `FWDEFS="-DSG_MAX_TX=4 -DSG_MAX_RX=4"`. Each stream has 8, 16 or 32 samples per packet,
+set per stream in register 18 of the audio block. One rule in `fw/sg.c` decides which streams of a configuration are
+programmed, and the same rule gives the per-stream results of `stream.set_config`. The transmit buffer keeps the last
+64 samples of each input. Every 8 samples, each active stream whose packet is complete is sent; a round that comes
+while the previous one is still sending waits for it. 4 packets of 8 channels and 32 samples take about 350 us at
+100 Mb/s. Received samples are placed in the jitter buffer by their timestamp: 48 samples of playback delay, 80 when a
+received stream has 32 samples per packet. An output that receives nothing for 255 samples is muted. The CRC of an
+audio packet is not checked before its samples are stored.
 
 ### Controller bus
 
