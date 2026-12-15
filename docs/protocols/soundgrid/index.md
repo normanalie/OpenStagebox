@@ -76,7 +76,7 @@ Behaviour worth knowing:
 | Status | Meaning in the firmware |
 |---:|---|
 | `0x00` | accepted |
-| `0x14` | busy, or nothing to change (set master) |
+| `0x14` | busy, or nothing to change; for set master, the switch is done ([moving the master](#moving-the-master)) |
 | `0x17` | already claimed |
 | `0x25` | this configuration is already in place |
 | `0x27` | refused |
@@ -135,12 +135,48 @@ The stagebox can be the clock master of the network or follow the elected master
 - **Converter clock.** The FPGA sends a word clock to the audio PLL of the SD8, which multiplies it by 512. See
   [clocking](../../hardware/behringer/sd8/clocking.md).
 
+### Moving the master
+
+`clock.set_master` and `clock.announce_master` share one body: clock ID (`MAC[6]`, `u8 class`, `u8 priority`),
+`u32 rate`, `u32 enable`.
+
+To move the master from device X to device Y, LV1 16.5 does this (**Verified** once, at 48 kHz, captured 2026-12-15
+with a commercial SoundGrid device as X and the SD8 as Y):
+
+1. It sends X, the old master, `set_master(Y, class 1, priority 4, rate 0, enable 0)` about 5 times a second until X
+   answers `0x14`.
+2. X schedules a clock switch, as it does for a `set_master` naming itself: its beacons show `transition_state` 2 with
+   a 512-aligned sample date about 170 ms after the first request, then 1. X answers 0 while the switch is pending
+   (three times in the capture) and `0x14` once it is done. X keeps sending beacons.
+3. LV1 then sends X `announce_master(Y, class 1, priority 3, rate, enable 0)`; X stops its beacons and follows Y. Then
+   it sends Y `set_master(Y, class 1, priority 4, rate, enable 1)`, refused with `0x27` while Y is not master, and
+   `announce_master(Y, …)`, after which Y starts its beacons.
+
+What the firmware does:
+
+- **Rate 0 means "rate unchanged"** in both requests. **Inferred**: 0 was only seen in the request to the old master.
+- **As master**, a `set_master` naming another device is handled like one naming the SD8: switch scheduled (same lead,
+  11264 samples at 48 kHz, about 235 ms), 0 while it is pending, `0x14` after, beacons until `announce_master` names
+  another device. With LV1's pace that is two or three 0 answers, then `0x14`. **Simulated** (host tests); hardware
+  test pending.
+- **As slave**, `set_master(Y)` makes the SD8 follow Y; once it follows Y at the same rate, or with rate 0, the answer
+  is `0x14`. The rate and the lock are kept; a new master restarts the ten exchanges once, not at each request.
+  **Simulated.**
+- **`enable`** was 0 towards the old master and 1 towards the new one. The firmware ignores it. Any other meaning is
+  **Unknown**.
+
+Before this, the firmware stood down at the first `set_master(Y)` and compared the rate with 0, so it answered 0
+forever: LV1 never sent `announce_master`, and the network was left with no master (issue 9). The WavesProtocol
+reference and its byte map describe the earlier rule (`rate` always a rate, `enable` always 1). They are kept
+unmodified; the host tests carry the new rule as a deliberate difference from the reference.
+
 Results:
 
 | Case | Status |
 |---|---|
 | Master at 44.1 and 48 kHz | **Verified** with LV1 |
 | Slave of one commercial SoundGrid device at 44.1 and 48 kHz | **Verified**: locked, audio both ways. One first attempt at 44.1 kHz was green but silent and could not be reproduced |
+| Master moved from the SD8 to a commercial SoundGrid device and back | **Pending**: failed before issue 9 (no master left); the fix is tested on the host only |
 | Slave of a computer acting as master | Simulation only. With about 1 ms of network jitter the recovered clock is not usable |
 | Jitter of the recovered clock, lock over several hours | **Unknown**, not measured |
 

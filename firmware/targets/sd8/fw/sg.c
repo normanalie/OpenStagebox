@@ -770,16 +770,16 @@ static void request(sg_t *s, const uint8_t *src, const uint8_t *p, unsigned svc,
     case S_CLOCK << 8 | 0x20: {                          /* set_master */
         if (qlen < 16) return;
         uint32_t rate = get32(q + 8), code = OK;
-        if (memcmp(q, s->mac, 6) == 0) {
+        /* Master, whoever is named: schedule a switch, answer 0 until it is done, then 0x14. To move the
+         * master elsewhere, LV1 sends the old master set_master(new, rate 0) until 0x14, then only
+         * announce_master(new); the old master keeps its beacons until then (issue 9). Rate 0 = unchanged. */
+        if (memcmp(q, s->mac, 6) == 0 || s->is_master) {
             if (!s->is_master) code = E_REFUSED;         /* refusé tant que announce_master(nous) n'est pas venu */
             else if (s->trans_state == 2) code = OK;
             else if (s->trans_state == 1) code = E_BUSY;
             else schedule_switch(s, st);
-        } else {
-            stand_down(s);
-            if (s->has_master && memcmp(q, s->master, 6) == 0 && s->rate == rate) code = E_BUSY;
-            else follow(s, q, q[6], q[7], rate, st, ms);
-        }
+        } else if (s->has_master && memcmp(q, s->master, 6) == 0 && (!rate || s->rate == rate)) code = E_BUSY;
+        else follow(s, q, q[6], q[7], rate, st, ms);
         put32(b, code); b += 4; break;
     }
     case S_FW << 8 | 0x01: b = body_firmware(s, b); break;
