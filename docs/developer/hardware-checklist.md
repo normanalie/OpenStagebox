@@ -58,4 +58,17 @@ and A5 have passed.
 | D2 | Display scaling at 100, 150 and 200 % | readable, nothing cut off | |
 | D3 | macOS: open the `.app`, A2 and A5 | same result as Windows | |
 
+## E. Two LV1 systems sharing the SD8
+
+LV1 A takes the SD8 and shares it with LV1 B, as in the LV1 documentation. Audio as in section C.
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| E1 | ID in B (guest) | port LEDs alternate, as in C9; stop after 10 s or when ID is released | |
+| E2 | ID in A while shared | same | |
+| E3 | Transfer management to B, change the routing in B | audio follows the new routing; the old one stops | |
+| E4 | In the managing LV1, make the SD8 clock master, 44.1 and 48 kHz | SD8 master, the others lock to it | |
+| E5 | Unshare, then try to take the SD8 from B | B cannot take it while A has it | |
+| E6 | Gear, Share and firmware buttons of the SD8 in B, compared with a commercial SoundGrid device shared the same way | same state for both; note any difference | |
+
 Copy the results to [validation status](validation-status.md), with the exact build.
