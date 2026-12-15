@@ -8,6 +8,7 @@
 #   RATES     2 (default) or 4: sample rates announced to the network
 #   VARIANT   no-preamps: preamplifier outputs hard-wired off, for a first converter board test
 #   IDENTITY  empty: SD8 and IOX chosen by the output selector; D: test image
+#   FWDEFS    extra firmware definitions, for a test image: -DSG_MAX_TX=1 -DSG_MAX_RX=1 lowers the stream limits
 set -e
 . "$(dirname "$0")/remote.sh"
 ise_config 'C:\openstagebox\sd8'
@@ -17,7 +18,7 @@ OUT="${OUT:-build/firmware/sd8/ise}"
 S=$OUT/src
 rm -rf "$OUT"
 mkdir -p "$S"
-make -s -C $T/fw B="$(cd "$OUT" && pwd)/fw" IDENTITY="${1:-}" RATES="${RATES:-2}"
+make -s -C $T/fw B="$(cd "$OUT" && pwd)/fw" IDENTITY="${1:-}" RATES="${RATES:-2}" FWDEFS="${FWDEFS:-}"
 cp $T/rtl/top.v $T/rtl/soc.v $T/rtl/dna.v $T/rtl/cpu/rv32i.v $T/rtl/eth/*.v $T/rtl/mcu/*.v $T/rtl/audio/*.v \
    $T/ise/top.prj $T/ise/top.xst $T/ise/build.bat "$S"/
 cp $T/constraints/sd8.ucf "$S"/top.ucf

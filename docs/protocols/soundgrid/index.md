@@ -76,7 +76,7 @@ Behaviour worth knowing:
 | Status | Meaning in the firmware |
 |---:|---|
 | `0x00` | accepted |
-| `0x14` | busy, or nothing to change (set master) |
+| `0x14` | busy, or nothing to change; for set master, the switch is done ([moving the master](#moving-the-master)) |
 | `0x17` | already claimed |
 | `0x25` | this configuration is already in place |
 | `0x27` | refused |
@@ -99,17 +99,23 @@ Frame layout seen with LV1 16.5, without 802.1Q tag. Offsets count from the firs
 | 28 | 4 | token of the running configuration |
 | 32 | 8 | zero |
 | 40 | 4 | sample counter of the first sample, in the time base of the clock master |
-| 44 | 2 | samples per packet: 16 |
+| 44 | 2 | samples per packet: 8, 16 or 32 |
 | 46 | 2 | stream number |
 | 48 | 64 per channel | 32-bit float samples, one channel after the other |
 
-At 48 kHz this makes 3,000 packets per second and per stream.
+At 48 kHz and 16 samples per packet this makes 3,000 packets per second and per stream.
 
 | Hardware limit | Value |
 |---|---|
-| Streams sent | 2, up to 8 channels each |
-| Streams received | 4 |
-| Samples per packet | 16 only; a stream with another size is ignored |
+| Streams sent | 2 announced (the audio block can send 4), up to 8 channels each |
+| Streams received | 2 announced (the audio block can receive 4) |
+| Samples per packet | 8, 16 or 32, chosen per stream; a stream with another size is ignored |
+
+A stream that the hardware will not take gets the result `0x27` in the reply to `stream.set_config`, instead of 0: a
+fifth stream in either direction, a block size other than 8, 16 or 32, a sent stream with no channel or more than 8. The
+streams are counted in the order of the configuration. `0x27` is our choice; how LV1 reacts to a non-zero per-stream
+result is **Unknown**. A received stream with stream flags `0x0380` that is accepted still gets `0x0b`, as on the
+commercial device described by WavesProtocol.
 | Receive delay | about 50 samples, roughly 1 ms at 48 kHz |
 | Converter format | 24 bits |
 | Network | 100 Mb/s full duplex, port A |
@@ -149,12 +155,48 @@ The stagebox can be the clock master of the network or follow the elected master
 - **Converter clock.** The FPGA sends a word clock to the audio PLL of the SD8, which multiplies it by 512. See
   [clocking](../../hardware/behringer/sd8/clocking.md).
 
+### Moving the master
+
+`clock.set_master` and `clock.announce_master` share one body: clock ID (`MAC[6]`, `u8 class`, `u8 priority`),
+`u32 rate`, `u32 enable`.
+
+To move the master from device X to device Y, LV1 16.5 does this (**Verified** once, at 48 kHz, captured 2026-12-15
+with a commercial SoundGrid device as X and the SD8 as Y):
+
+1. It sends X, the old master, `set_master(Y, class 1, priority 4, rate 0, enable 0)` about 5 times a second until X
+   answers `0x14`.
+2. X schedules a clock switch, as it does for a `set_master` naming itself: its beacons show `transition_state` 2 with
+   a 512-aligned sample date about 170 ms after the first request, then 1. X answers 0 while the switch is pending
+   (three times in the capture) and `0x14` once it is done. X keeps sending beacons.
+3. LV1 then sends X `announce_master(Y, class 1, priority 3, rate, enable 0)`; X stops its beacons and follows Y. Then
+   it sends Y `set_master(Y, class 1, priority 4, rate, enable 1)`, refused with `0x27` while Y is not master, and
+   `announce_master(Y, …)`, after which Y starts its beacons.
+
+What the firmware does:
+
+- **Rate 0 means "rate unchanged"** in both requests. **Inferred**: 0 was only seen in the request to the old master.
+- **As master**, a `set_master` naming another device is handled like one naming the SD8: switch scheduled (same lead,
+  11264 samples at 48 kHz, about 235 ms), 0 while it is pending, `0x14` after, beacons until `announce_master` names
+  another device. With LV1's pace that is two or three 0 answers, then `0x14`. **Simulated** (host tests); hardware
+  test pending.
+- **As slave**, `set_master(Y)` makes the SD8 follow Y; once it follows Y at the same rate, or with rate 0, the answer
+  is `0x14`. The rate and the lock are kept; a new master restarts the ten exchanges once, not at each request.
+  **Simulated.**
+- **`enable`** was 0 towards the old master and 1 towards the new one. The firmware ignores it. Any other meaning is
+  **Unknown**.
+
+Before this, the firmware stood down at the first `set_master(Y)` and compared the rate with 0, so it answered 0
+forever: LV1 never sent `announce_master`, and the network was left with no master (issue 9). The WavesProtocol
+reference and its byte map describe the earlier rule (`rate` always a rate, `enable` always 1). They are kept
+unmodified; the host tests carry the new rule as a deliberate difference from the reference.
+
 Results:
 
 | Case | Status |
 |---|---|
 | Master at 44.1 and 48 kHz | **Verified** with LV1 |
 | Slave of one commercial SoundGrid device at 44.1 and 48 kHz | **Verified**: locked, audio both ways. One first attempt at 44.1 kHz was green but silent and could not be reproduced |
+| Master moved from the SD8 to a commercial SoundGrid device and back | **Pending**: failed before issue 9 (no master left); the fix is tested on the host only |
 | Slave of a computer acting as master | Simulation only. With about 1 ms of network jitter the recovered clock is not usable |
 | Jitter of the recovered clock, lock over several hours | **Unknown**, not measured |
 
@@ -165,5 +207,34 @@ The firmware announces 44.1 and 48 kHz only. Clock and control still follow the 
 88.2 and 96 kHz although it carries no audio (**Verified** by observation). See
 [known limitations](../../user/known-limitations.md).
 
-According to WavesProtocol, controllers also ignore the announced channel count and use the layout of their own device
-module (**External**).
+### `stream.get_caps` reply
+
+Offsets count from the start of the reply body (add 22 for the SoundGrid header). The meaning is the one LV1 gives to
+the fields (**Inferred** from LV1, not from documentation). WavesProtocol labels offsets 8 and 10 as physical
+inputs and outputs: on the commercial device it describes, both are 4, which made that reading look right.
+
+| Offset | Meaning | Firmware sends |
+|---:|---|---|
+| 8 | maximum streams sent (LV1: TX bundles) | 2 (`SG_MAX_TX`) |
+| 10 | maximum streams received (LV1: RX bundles) | 2 (`SG_MAX_RX`) |
+| 12, 14 | samples per packet sent, minimum and maximum | 8, 32 |
+| 16, 18 | samples per packet received, minimum and maximum | 8, 32 |
+| 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
+| 28, 30 | maximum streams and maximum bytes per `set_config` | 64, 1200, copied, not checked |
+| 34 | number of rate entries | 2 |
+| 36 | rate entries, 16 bytes each: kind, rate, first input, inputs, first output, outputs | 8 x 8 (SD8), 12 x 10 (IOX) |
+
+Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
+commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs.
+With a test image announcing 1 and 1, LV1 never sent the SD8 a configuration with more streams: the extra link was not
+created, did not appear in the routing view, and no message was shown (**Verified**, LV1 16.5, one server). The first
+link made keeps the stream. LV1 has a message that names the endpoint and the bundle limit; it did not appear.
+
+The block size range is not enforced by LV1 (**Verified**, LV1 16.5, one server). LV1 sets the samples per packet of
+the streams to and from the server from its Server Network Buffer: 8 for 40 and 56, 16 for 80 and 112, 32 for 160
+and 224. The SoundGrid driver of a computer always uses 32, so one configuration can mix sizes (server at 16, driver at
+32). With the SD8 announcing 16 to 16 (an earlier firmware), LV1 still sent 8 or 32; the SD8 answered `0x27` for each
+stream and LV1 showed no warning. A large commercial stagebox on the same network accepted 8, 16 and 32.
+
+According to WavesProtocol, controllers ignore the announced channel count and use the layout of their own device
+module (**External**). The DiGiGrid D test identity keeps the reference device's values.

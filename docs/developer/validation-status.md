@@ -31,6 +31,7 @@ commercial SoundGrid stagebox.
 | 48 V | **Hardware**, partial | about 48 V measured on input 1; other inputs, and the return to 0 V, not measured |
 | Clock master, 44.1 and 48 kHz | **Hardware** | |
 | Clock slave of another device, 44.1 and 48 kHz | **Hardware** | one silent start at 44.1 kHz, not reproduced |
+| Clock master moved from the SD8 to another device | **Hardware**, fails; fix **Simulated** | test build 6d541e6, LV1 16.5, 2026-12-15: the SD8 answers LV1's hand-over request with 0 forever and the network is left with no master (issue 9). 1.1.1 has the same rule. The fix passes the host tests; hardware checklist C11 pending |
 | Identify LEDs | **Hardware** | |
 | Other LED patterns | **Simulated** | not recorded one by one |
 | 88.2 and 96 kHz | **Hardware** | no audio, by design; LV1 gives no warning |
@@ -41,6 +42,8 @@ commercial SoundGrid stagebox.
 | Change of the LV1 server buffer while audio plays, 1.1.1 | **Hardware**, fails | the SD8 stops sending at `set_config`, for about 220 ms, and restarts 61 packets early to 83 packets late; channels of the SD8 shown clipping in LV1, and once the master output stuck at about +74 dBFS (issue 5) |
 | Audio kept until the configuration switch, new configuration from the switch date (issue 5) | **Simulated** as clock master, **Software** as slave, **Pending** on hardware | branch `issue-5-config-switch`. A slave of a master that does not announce its switch date still starts at an estimate, see [audio streams](../protocols/soundgrid/index.md#configuration-switch) |
 | Two LV1 systems sharing one SD8 | **Hardware**, fails with 1.1.1 | requests from the LV1 that did not claim the SD8 get `0x16`: ID from the guest does nothing, a management transfer keeps the old routing, making the SD8 clock master from the managing LV1 leaves no master |
+| Stream limits announced in `get_caps` | **Hardware** | test image limited to 1 × 1, LV1 16.5, 2026-12-15: LV1 never asked for a second stream; the extra link was not created and no message was shown |
+| Packet size per stream (8, 16 or 32 samples) | **Hardware**, partly | test image with 2 × 2 streams, LV1 16.5 at server buffer 80 with Reaper, 2026-12-15: 16 samples to the server and 32 to the computer driver at the same time, 16 received, audio on both. 8 samples, four streams each way and two LV1 systems at different buffers: **Simulated** only |
 | Requests accepted from a controller that did not claim the SD8 | **Hardware** | firmware build 9850050 (branch `issue-6-owner`), two LV1 16.5 systems at the same server buffer, 2026-12-15: hardware checklist E1 to E6 pass (ID from both, management transfer with audio in both, clock master and slave to a commercial SoundGrid device, no claim while owned). Different server buffers not tried |
 
 Automated firmware tests (`make test`) run the control plane against the WavesProtocol reference, the tunnel against the

@@ -21,6 +21,26 @@
 #define SG_PROPLEN    32
 #define SG_NSEEN      40            /* types de requête déjà notés sur la console */
 
+/* Limites du bloc audio (rtl/audio/audio.v) : flux émis et reçus, voies par flux émis. Taille des
+ * paquets : 8, 16 ou 32 échantillons, propre à chaque flux. Un flux hors limites n'est pas programmé ; avec hw_limits (identity.h), son
+ * résultat dans la réponse à set_config vaut SG_STREAM_REFUSED et stream.get_caps annonce ces
+ * limites. */
+#define SG_HW_TX      4             /* emplacements d'émission du bloc audio */
+/* Annoncés à LV1 : 2 flux dans chaque sens, la configuration essayée sur la carte. Le bloc audio
+ * en émet jusqu'à 4 ; passer à 4 x 4 attend les essais sur carte (issue de suite de l'issue 1).
+ * Autre valeur pour un essai : make ... FWDEFS="-DSG_MAX_TX=4 -DSG_MAX_RX=4". */
+#ifndef SG_MAX_TX
+#define SG_MAX_TX     2
+#endif
+#ifndef SG_MAX_RX
+#define SG_MAX_RX     2
+#endif
+#if SG_MAX_TX < 1 || SG_MAX_TX > SG_HW_TX || SG_MAX_RX < 1 || SG_MAX_RX > 4
+#error "SG_MAX_TX vaut 1 à SG_HW_TX, SG_MAX_RX 1 à 4"
+#endif
+#define SG_MAX_CH     8
+#define SG_STREAM_REFUSED 0x27      /* code choisi par nous : la réaction de LV1 n'est pas connue */
+
 struct sg_prop { uint32_t id; uint8_t used, len; uint8_t data[SG_PROPLEN]; };
 struct sg_seen { uint8_t used; uint8_t mac[6]; uint32_t t1, ms; };
 struct sg_start { uint8_t used; uint32_t token, at; };

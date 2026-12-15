@@ -49,6 +49,7 @@ and A5 have passed.
 | C8 | Unplug and replug the network | audio returns, 48 V and gain as set in LV1 | |
 | C9 | Identify | port LEDs alternate | |
 | C10 | 4 hours of continuous audio | no dropout | |
+| C11 | Clock: with a commercial SoundGrid device on the network and the SD8 master, move the master in LV1 to the other device, then back to the SD8; at 48 kHz, then 44.1 kHz. Restart LV1 after programming | each time within a few seconds: the new master green, the old one follows (SOE), audio returns on both; never INT at 0 Hz or SOE in blue left on screen | |
 
 ## D. Computer
 

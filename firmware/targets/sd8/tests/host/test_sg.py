@@ -15,11 +15,18 @@ Limites assumées de la comparaison :
    défaut) et reçoit le service 6 ; la réponse firmware et l'écho de bloc sont vérifiés à part ;
  - en identité SD8, de même (nom, 8 x 8, aucune propriété hors du tunnel 0x53) ; la réponse
    firmware et ce qui est propre au SD8 sont vérifiés à part, le tunnel par test_tunnel.py ;
+ - en identités IOX et SD8, l'oracle annonce et applique les limites du bloc audio (voir
+   limited_caps et limited_set_config ci-dessous) ;
  - IOX et SD8 utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
    la carte : le mode IOX doit être l'IOX d'avant à l'adresse près.
  - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
    Sur la carte, avec deux LV1, celle qui gère l'appareil le commande sans l'avoir pris, et
    l'invitée l'identifie (issue 6). check_non_owner le vérifie à part.
+ - deliberate difference (issue 9): a master answers set_master naming another device as it answers
+   set_master naming itself (switch scheduled, 0 while pending, 0x14 once done) and stays master until
+   announce_master; rate 0 means "rate unchanged". Seen on a commercial device, 2026-12-15. The reference
+   stood down at once and compared the rate, so LV1's repeated set_master(new, rate 0) got 0 forever.
+   check_handover tests the LV1 sequence.
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -29,6 +36,25 @@ import fake_d
 from fake_d import FakeD, BCAST
 
 fake_d.OWNER_ONLY = set()                  # écart voulu, voir plus haut
+_clk_set_master = FakeD.clk_set_master
+
+
+def clk_set_master(self, src, b, now):
+    """Deliberate difference, see above (issue 9)."""
+    m, _, _, rate, _ = struct.unpack_from('<6sBBII', b)
+    if m != self.mac and self.is_master:
+        if self.trans[0] == 2:
+            return self.status(fake_d.OK)
+        if self.trans[0] == 1:
+            return self.status(fake_d.E_BUSY)
+        self.schedule_switch(now)
+        return self.status(fake_d.OK)
+    if m != self.mac and not rate and self.master and self.master[0] == m:
+        return self.status(fake_d.E_BUSY)
+    return _clk_set_master(self, src, b, now)
+
+
+FakeD.clk_set_master = fake_d.HANDLERS[(fake_d.S_CLOCK, 0x20)] = clk_set_master
 
 C1, C2 = bytes.fromhex('0a0000000001'), bytes.fromhex('0a0000000002')
 MASTERS = [bytes.fromhex('001cd1aa0001'), bytes.fromhex('001cd1aa0002')]
@@ -146,6 +172,40 @@ def init(self, *a, **k):
 FakeD.__init__ = init
 
 
+# Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
+# limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
+# réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
+# chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
+# ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
+# SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
+MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 2)), int(os.environ.get('SG_MAX_RX', 2))
+SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
+
+
+def limited_caps(inputs, outputs):
+    b = bytearray(fake_d.build_caps(inputs, outputs))
+    struct.pack_into('<2H', b, 8, MAX_TX, MAX_RX)
+    return bytes(b)
+
+
+def limited_set_config(dev, src, b, now):
+    r = FakeD.st_set_config(dev, src, b, now)
+    if struct.unpack_from('<I', r)[0]:
+        return r
+    cfg = fake_d.parse_set_config(b)
+    res, taken = [], 0
+    for t in cfg['tx']:
+        ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] in SIZES
+        taken += ok
+        res.append(0 if ok else REFUSED)
+    taken = 0
+    for x in cfg['rx']:
+        ok = taken < MAX_RX and x['fpp'] in SIZES
+        taken += ok
+        res.append((0x0b if x['stream_flags'] == fake_d.ROUTED_RX_FLAGS else 0) if ok else REFUSED)
+    return r[:16] + struct.pack('<%dH' % len(res), *res)
+
+
 def header(ctx, sp, dp, op, mc, cookie=b'\0' * 8, minor=1):
     return struct.pack('<HHBBHHBBH', 0x0501, ctx, 1, minor, sp, dp, op, mc, 0x1234) + cookie
 
@@ -187,6 +247,9 @@ class Scenario:
             fake_d.HANDLERS[(2, 0x16)] = gateway
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
+        if identity != 'D':
+            self.dev.caps = limited_caps(*((8, 8) if identity == 'SD8' else (12, 10)))
+            fake_d.HANDLERS[(1, 0x1e)] = limited_set_config
         self.dev.clock.local = (0.0, self.rnd.getrandbits(32))
         self.ms = 10
         self.cmds, self.expect = [], []
@@ -291,17 +354,17 @@ class Scenario:
 
     def a_set_config(self):
         rnd = self.rnd
-        ntx, nrx = rnd.randrange(4), rnd.randrange(5)
+        ntx, nrx = rnd.randrange(7), rnd.randrange(7)        # jusqu'à 6 : au-delà des 4 du bloc audio
         b = struct.pack('<III6sH16sIHH', 2, rnd.choice(TOKENS), 48000, rnd.choice(MASTERS), 9,
                         rnd.randbytes(16), 1, ntx, nrx)
         for i in range(ntx):
             n = rnd.randrange(9)
-            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([64, 128]),
+            e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                             0x80, 0, n) + struct.pack('<%dH' % n, *[rnd.randrange(16) for _ in range(n)])
             b += e + b'\0' * (-len(e) % 4)
         for i in range(nrx):
             n = rnd.randrange(9)
-            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([64, 128]),
+            b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                              rnd.choice([0x80, 0x80, 0x0380]), n)
             b += struct.pack('<%dH' % (2 * n), *[rnd.randrange(16) for _ in range(2 * n)])
         self.req(self.ctrl(), 1, 0x1e, b)
@@ -461,6 +524,65 @@ def check_non_owner(bench, identity, mac):
     return ok
 
 
+def check_handover(bench, identity, mac):
+    """Issue 9: LV1 moves the master away from the device. It sends the old master
+    set_master(Y, class 1, prio 4, rate 0, enable 0) about 5 times a second until 0x14, and only then
+    announce_master(Y). Seen on a commercial device (2026-12-15): the old master schedules a switch (beacon
+    transition state 2 with its date, then 1), answers 0 while it is pending and 0x14 after, and keeps its
+    beacons until announce_master(Y). Rate 0 means "unchanged". As a slave of another master, the same
+    set_master(Y, rate 0) gets 0 (it follows Y) then 0x14, and the rate is kept."""
+    Y, OTHER = MASTERS[0], MASTERS[1]
+    def q(svc, op, body):
+        return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
+    def clock(m, cls, prio, rate, enable):
+        return struct.pack('<6sBBII', m, cls, prio, rate, enable)
+
+    def play(first):
+        """announce_master(first), then a tick every 10 ms; set_master(Y, rate 0, enable 0) every 200 ms
+        from 200 to 1000 ms, announce_master(Y) at 1100 ms, then 300 ms more."""
+        cmds, kinds = ['H 480 10 ' + q(2, 0x11, first)], ['first']
+        for ms in range(20, 1410, 10):
+            if ms % 200 == 0 and ms <= 1000:
+                cmds.append('H %d %d %s' % (48 * ms, ms, q(2, 0x20, clock(Y, 1, 4, 0, 0)))); kinds.append('set')
+            elif ms == 1100:
+                cmds.append('H %d %d %s' % (48 * ms, ms, q(2, 0x11, clock(Y, 1, 3, 48000, 0)))); kinds.append('announce')
+            else:
+                cmds.append('T %d %d' % (48 * ms, ms)); kinds.append('after' if ms > 1100 else 'tick')
+        got = run_bench(bench, cmds, (identity, mac.hex()))
+        frames = [[bytes.fromhex(x[2:]) for x in g if x[0] == 'F'] for g in got]
+        sets = [struct.unpack_from('<I', r[0], 36)[0] if r else None for k, g in zip(kinds, frames) if k == 'set'
+                for r in [[f for f in g if f[:6] == C1]]]
+        def beacons(which):
+            out = []
+            for k, g in zip(kinds, frames):
+                for f in g if k in which else ():
+                    o = 18 if f[12:14] == b'\x81\x00' else 14
+                    if f[:6] == BCAST and len(f) >= o + 70 and f[o + 6] == 9 and f[o + 10] == 0x01:
+                        out.append(struct.unpack_from('<I', f, o + 62)[0])
+            return out
+        rates = [x for g in got[1:] for x in g if x[0] == 'R']
+        return sets, rates, beacons(('set', 'tick')), beacons(('announce', 'after'))
+
+    def show(sets):
+        return '[%s]' % ', '.join('-' if x is None else hex(x) for x in sets)
+
+    # 1. Master: 0 while the switch is pending, then 0x14; beacons until announce_master(Y).
+    sets, rates, during, after = play(clock(mac, 1, 2, 48000, 0))
+    n0 = sets.index(0x14) if 0x14 in sets else len(sets)
+    ok1 = 1 <= n0 < len(sets) and sets == [0] * n0 + [0x14] * (len(sets) - n0) and not rates \
+        and 2 in during and during[-1] == 1 and not after
+    print('%s : maître cédé à un autre appareil (SD8 maître) %s : réponses %s, débit %s, balises %d avant '
+          'announce_master(Y) (états %s), %d après' % (identity, 'conforme' if ok1 else 'FAUX', show(sets),
+                                                     'changé %s' % rates if rates else 'gardé', len(during),
+                                                     sorted(set(during)), len(after)))
+    # 2. Slave of another master: 0 (it now follows Y), then 0x14.
+    sets, rates, _, _ = play(clock(OTHER, 1, 3, 48000, 0))
+    ok2 = sets == [0] + [0x14] * (len(sets) - 1) and not rates
+    print('%s : maître cédé à un autre appareil (SD8 esclave) %s : réponses %s, débit %s' % (
+        identity, 'conforme' if ok2 else 'FAUX', show(sets), 'changé %s' % rates if rates else 'gardé'))
+    return ok1 and ok2
+
+
 def check_reflash(bench, identity, mac):
     """Mise à jour par LV1 (directives § 5) : toute opération du service 4 autre que get_version
     reçoit l'erreur 0x27, sans rien d'autre ; get_version marche toujours après."""
@@ -475,7 +597,8 @@ def check_reflash(bench, identity, mac):
 
 def check_sd8(bench, mac):
     """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités 8 x 8."""
+    1.1.1), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
+    voies à chaque fréquence."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
     def prop(pid, sub, data=b''):
@@ -490,13 +613,13 @@ def check_sd8(bench, mac):
     ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
-    ok2 = struct.unpack_from('<HH', c, 8) == (8, 8) and struct.unpack_from('<H', c, 34)[0] == 4 and \
+    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
         all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i) == (1, r, 0, 8, 0, 8) for i, r in enumerate((44100, 48000, 88200, 96000)))
     ok3 = all(b == struct.pack('<IIHH', 0, pid, 0, sub) for b, (pid, sub) in zip(body[2:6], ((0x0a, 1), (0x0a, 4), (0x09, 1), (0x0a, 6))))
     ok4 = body[6][8:16] == struct.pack('<I', 4) + b'SD8 '
     print('SD8 : réponse firmware %s (vendeur %d, appareil %d, version %d.%d.%d)' % (
         'conforme' if ok1 else 'FAUSSE', words[2], words[3], 1, f[8], f[9]))
-    print('SD8 : capacités 8 x 8 à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (
+    print('SD8 : capacités %d x %d flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (MAX_TX, MAX_RX, 
         'conformes' if ok2 else 'FAUSSES', 'oui' if ok3 else 'NON', 'conforme' if ok4 else 'FAUX'))
     return ok1 and ok2 and ok3 and ok4 and check_reflash(bench, 'SD8', mac)
 
@@ -525,6 +648,7 @@ def main():
             sys.exit(1)
     ok = check_iox(bench, s.mac) if identity == 'IOX' else check_sd8(bench, s.mac) if identity == 'SD8' else True
     ok = check_non_owner(bench, identity, s.mac) and ok
+    ok = check_handover(bench, identity, s.mac) and ok
     print('identité %s, graine %d : %d commandes, %d trames émises identiques à la référence%s' % (
         identity, seed, len(s.cmds), frames, ' (%d réponses firmware vérifiées à part)' % s.skipped_fw if s.skipped_fw else ''))
     sys.exit(0 if ok and frames else 1)
