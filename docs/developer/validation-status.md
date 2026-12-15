@@ -38,6 +38,8 @@ commercial SoundGrid stagebox.
 | Jitter, latency, noise, crosstalk | **Pending** | |
 | Continuous operation for hours | **Pending** | |
 | Second SD8, several on one network | **Pending** | |
+| Change of the LV1 server buffer while audio plays, 1.1.1 | **Hardware**, fails | the SD8 stops sending at `set_config`, for about 220 ms, and restarts 61 packets early to 83 packets late; channels of the SD8 shown clipping in LV1, and once the master output stuck at about +74 dBFS (issue 5) |
+| Audio kept until the configuration switch, new configuration from the switch date (issue 5) | **Simulated** as clock master, **Software** as slave, **Pending** on hardware | branch `issue-5-config-switch`. A slave of a master that does not announce its switch date still starts at an estimate, see [audio streams](../protocols/soundgrid/index.md#configuration-switch) |
 | Two LV1 systems sharing one SD8 | **Hardware**, fails with 1.1.1 | requests from the LV1 that did not claim the SD8 get `0x16`: ID from the guest does nothing, a management transfer keeps the old routing, making the SD8 clock master from the managing LV1 leaves no master |
 | Requests accepted from a controller that did not claim the SD8 | **Hardware** | firmware build 9850050 (branch `issue-6-owner`), two LV1 16.5 systems at the same server buffer, 2026-12-15: hardware checklist E1 to E6 pass (ID from both, management transfer with audio in both, clock master and slave to a commercial SoundGrid device, no claim while owned). Different server buffers not tried |
 
