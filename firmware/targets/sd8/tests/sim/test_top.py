@@ -200,7 +200,12 @@ def check(d, sc, bench):
     _, ident, mb = SCENARIOS[sc]
     fl, mac = frames(sc)
     got = []
-    for line in open(os.path.join(d, 'tx.txt')).read().split():
+    lines = open(os.path.join(d, 'tx.txt')).read().split()
+    if sc == 'bascule' and lines:        # l'audio ne s'arrête pas : la dernière trame est coupée par la fin
+        last = bytes.fromhex(lines[-1])
+        if len(last) < 8 or zlib.crc32(last[:-4]) != struct.unpack('<I', last[-4:])[0]:
+            lines.pop()
+    for line in lines:
         fr = bytes.fromhex(line)
         if zlib.crc32(fr[:-4]) != struct.unpack('<I', fr[-4:])[0]:
             errors.append('FCS faux sur une trame émise : ' + line[:60])
