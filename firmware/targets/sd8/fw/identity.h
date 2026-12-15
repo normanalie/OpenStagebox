@@ -36,6 +36,8 @@ struct sg_identity {
     uint8_t prop_gateway;        /* identifiant = passerelle, drapeaux = sous-commande, rien de mémorisé */
     uint8_t tunnel;              /* TUN_IOX : micro de l'IOX (0x09) et FPGA (0x0a) ; TUN_SD8 : 0x53 */
     uint8_t mac_mode;            /* octet 2 de l'adresse MAC (0 : adresse fixe, sg_id_d) */
+    uint8_t hw_limits;           /* 1 : stream.get_caps et les résultats de set_config disent les limites
+                                    du bloc audio (SG_MAX_TX, SG_MAX_RX, SG_FPP, sg.h) ; 0 : valeurs du D */
 };
 
 extern const struct sg_identity sg_id_sd8, sg_id_iox, sg_id_d;
