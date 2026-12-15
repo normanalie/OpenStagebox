@@ -6,9 +6,14 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 
 - **44.1 and 48 kHz only.** At 88.2 and 96 kHz no audio passes, but **LV1 still shows the SD8 as connected, without a
   warning**.
-- Two destinations at most can receive audio from the SD8, and it can receive from four sources. Beyond that, streams
-  are ignored silently.
-- Only streams with 16 samples per packet are accepted. This is what LV1 used during the tests.
+- Four destinations at most can receive audio from the SD8, and it can receive from four sources, each stream with up to
+  8 channels. The SD8 announces these limits to LV1 and refuses the extra streams. How LV1 shows the refusal has not been
+  observed yet. (Firmware 1.1.1 as released sends to two destinations only and accepts the extra streams silently.)
+- Only streams with 16 samples per packet are accepted, and the SD8 announces 16 as its only block size. LV1 probably
+  takes the block size from the **Server Network Buffer** of the server (System Inventory): 40 or 56 samples would give
+  16, 80 or 112 would give 32, 160 or 224 would give 64. This is inferred from the LV1 user guide, not measured. With a
+  larger server buffer the SD8 is expected to stay silent; whether LV1 warns, now that the SD8 announces its limit, is
+  not known.
 - The quality of the recovered clock has not been measured, and no test of several hours has been done.
 - The SD8 as clock slave was tested with one commercial SoundGrid device. A computer as clock master is not expected to
   work well.

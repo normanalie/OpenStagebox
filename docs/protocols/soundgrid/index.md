@@ -107,9 +107,15 @@ At 48 kHz this makes 3,000 packets per second and per stream.
 
 | Hardware limit | Value |
 |---|---|
-| Streams sent | 2, up to 8 channels each |
+| Streams sent | 4, up to 8 channels each |
 | Streams received | 4 |
 | Samples per packet | 16 only; a stream with another size is ignored |
+
+A stream that the hardware will not take gets the result `0x27` in the reply to `stream.set_config`, instead of 0: a
+fifth stream in either direction, a block size other than 16, a sent stream with no channel or more than 8. The
+streams are counted in the order of the configuration. `0x27` is our choice; how LV1 reacts to a non-zero per-stream
+result is **Unknown**. A received stream with stream flags `0x0380` that is accepted still gets `0x0b`, as on the
+commercial device described by WavesProtocol.
 | Receive delay | about 50 samples, roughly 1 ms at 48 kHz |
 | Converter format | 24 bits |
 | Network | 100 Mb/s full duplex, port A |
@@ -145,5 +151,27 @@ The firmware announces 44.1 and 48 kHz only. Clock and control still follow the 
 88.2 and 96 kHz although it carries no audio (**Verified** by observation). See
 [known limitations](../../user/known-limitations.md).
 
-According to WavesProtocol, controllers also ignore the announced channel count and use the layout of their own device
-module (**External**).
+### `stream.get_caps` reply
+
+Offsets count from the start of the reply body (add 22 for the SoundGrid header). The meaning is the one LV1 gives to
+the fields (**Inferred** from LV1, not from documentation). WavesProtocol labels offsets 8 and 10 as physical
+inputs and outputs: on the commercial device it describes, both are 4, which made that reading look right.
+
+| Offset | Meaning | Firmware sends |
+|---:|---|---|
+| 8 | maximum streams sent (LV1: TX bundles) | 4 |
+| 10 | maximum streams received (LV1: RX bundles) | 4 |
+| 12, 14 | samples per packet sent, minimum and maximum | 16, 16 |
+| 16, 18 | samples per packet received, minimum and maximum | 16, 16 |
+| 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
+| 28, 30 | maximum streams and maximum bytes per `set_config` | 64, 1200, copied, not checked |
+| 34 | number of rate entries | 2 |
+| 36 | rate entries, 16 bytes each: kind, rate, first input, inputs, first output, outputs | 8 x 8 (SD8), 12 x 10 (IOX) |
+
+Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
+commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs
+and reports an error when a device would get too many (an LV1 message names the endpoint and the bundle limit). Whether
+LV1 then refuses the configuration, and how it reacts to a block-size range of 16 to 16, has not been observed.
+
+According to WavesProtocol, controllers ignore the announced channel count and use the layout of their own device
+module (**External**). The DiGiGrid D test identity keeps the reference device's values.

@@ -48,7 +48,10 @@ flowchart TB
 
 ### Audio block
 
-Limits: 4 received streams, 2 transmitted streams of up to 8 channels, 16 samples per packet. Received samples are
+Limits: 4 received streams, 4 transmitted streams of up to 8 channels, 16 samples per packet (`SG_MAX_TX`, `SG_MAX_RX`,
+`SG_FPP` in `fw/sg.h`). One rule in `fw/sg.c` decides which streams of a configuration are programmed, and the same
+rule gives the per-stream results of `stream.set_config`. The transmit buffer holds 2 packets x 8 channels x 16
+samples; 4 packets of 8 channels take about 190 us at 100 Mb/s, less than one packet period. Received samples are
 placed in the jitter buffer by their timestamp, 48 samples of playback delay by default. An output that receives
 nothing for 255 samples is muted. The CRC of an audio packet is not checked before its samples are stored.
 
