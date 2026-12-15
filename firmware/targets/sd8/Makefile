@@ -9,6 +9,7 @@ help:
 	@echo "make test             every test below (host and simulation)"
 	@echo "make test-mac        Ethernet MAC bench"
 	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, SD8)"
+	@echo "make test-audioswitch configuration switch of the audio block: nothing cut before the switch date"
 	@echo "make test-tunnel     SD8 0x53 tunnel against the simulated SD8 of the LV1 driver harness"
 	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
 	@echo "make test-cpu        processor self-test: host signature = simulated signature"
@@ -17,7 +18,7 @@ help:
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-tunnel test-mode test-preamp test-audioprog test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
+test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -28,6 +29,12 @@ test-audioprog:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
 	$(PYTHON) tests/host/test_audioprog.py $(B)/host/audioprog
+
+# Configuration switch of the audio block (issue 5): every register write with its sample time.
+test-audioswitch:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioswitch tests/host/audioswitch.c fw/audio.c $(HOSTFW)
+	$(PYTHON) tests/host/test_audioswitch.py $(B)/host/audioswitch
 
 test-servo:
 	@mkdir -p $(B)/host
