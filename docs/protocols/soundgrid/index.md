@@ -130,9 +130,18 @@ switch date, then sends the new one from that date: the last packet with the old
 switch, the first packet with the new token carries the switch date. The switch date is:
 
 - as clock master, the date that the stagebox returns to `stream.activate_config`;
-- as slave, the date that the master announces in its beacon (transition state 5), if it does; otherwise the first
-  512-sample boundary 10,240 samples (at 48 kHz) after `set_config` arrived on the master's counter, as the WavesProtocol
-  reference does.
+- as slave, the date that the master publishes in its beacon. LV1 sends `activate_config` to the master only. While
+  the activated configuration has not started, the master's beacon carries its token in word 8 and its date, on the
+  master's counter, in word 9 (1 when there is no date). The Waves driver and the SGS server switch on these words, and
+  so does the stagebox. A date that has already passed when the beacon arrives, or a beacon whose running token
+  (word 7) is already the new one, makes the stagebox switch at once. Without such a beacon, the old configuration
+  keeps running. Words 10 and 11 hold the mute state of a master handover, not a date.
+
+As clock master, the stagebox publishes words 8 and 9 the same way, and word 5 = 1 in its first two beacons after it
+takes the role, as a commercial SoundGrid device does.
+
+A slave that is not yet locked to its master sends nothing: its sample counter is not the master's, so its packets
+would be dated wrong. Its streams start when it locks.
 
 The switch date is a multiple of 512, so every stream of the old configuration sends its last packet at the same time,
 one sample before the date. The firmware writes the new configuration once those packets have left the wire, and before
@@ -144,12 +153,13 @@ or 56), that is the case as soon as the old configuration has two streams.
 
 Status, firmware build of branch `issue-5-config-switch`: **Simulated** as clock master (complete gateware and firmware,
 2 streams of 16 samples: no gap, first new packet dated exactly at the switch); **Software** as clock master with
-packet sizes of 8, 16 and 32 and as slave (host test of the register writes); **Pending** on hardware.
+packet sizes of 8, 16 and 32 and as slave on words 8 and 9 (host test of the register writes, control plane against
+the reference); **Pending** on hardware.
 
-Known limit, from captures of LV1 16.5 with a commercial SoundGrid device as master, 2026-12-15: that master never
-announced its switch date in its beacons, and its date was not a fixed lead after its `activate_config`. The slave's
-date was off by -2,048 to +2,560 samples in 5 of 7 switches. A slave can only follow that master to the sample if the
-gateware tells the firmware the date of the first received packet that carries the new token. That is not done.
+History: an earlier build estimated the slave's date at a fixed lead of 10,240 samples after `set_config`, as the
+WavesProtocol reference does. With LV1 16.5 and a commercial SoundGrid device as master (captures of 2026-12-15 and
+2026-12-16), that estimate was off by -1,536 to +2,560 samples. Switching early left the LV1 server in error until the
+next configuration. That master does publish words 8 and 9.
 
 ## Clock
 
