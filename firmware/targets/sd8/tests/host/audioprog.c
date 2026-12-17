@@ -22,8 +22,10 @@ int main(int argc, char **argv)
     s.cfg_len = (uint16_t)fread(s.cfg, 1, sizeof s.cfg, stdin);
     s.token = s.running = s.cfg[4] | s.cfg[5] << 8 | s.cfg[6] << 16 | (uint32_t)s.cfg[7] << 24;
     s.rate = argc > 1 ? (uint32_t)atoi(argv[1]) : 48000;
-    int role = argc > 2 ? atoi(argv[2]) : 0;       /* 0 maître, 1 esclave verrouillé, 2 maître après esclave */
-    if (role == 1) { s.has_master = 1; s.has_mref = 1; s.synced = 1; s.moff = 0x12345; }
+    int role = argc > 2 ? atoi(argv[2]) : 0;       /* 0 maître, 1 esclave verrouillé, 2 maître après esclave,
+                                                       3 esclave pas encore verrouillé */
+    if (role == 3) { s.has_master = 1; s.has_mref = 1; s.moff = 0x12345; }
+    else if (role == 1) { s.has_master = 1; s.has_mref = 1; s.synced = 1; s.moff = 0x12345; }
     else if (role == 2) { s.has_master = 1; s.is_master = 1; s.synced = 1; s.has_mref = 1; s.moff = 0x777; }
     else { s.has_master = 1; s.is_master = 1; s.synced = 1; }
     memcpy(s.mac, "\x02\x53\x44\x38\x00\x01", 6);

@@ -133,7 +133,7 @@ static void report(unsigned r)
 int audio_follow(sg_t *s, unsigned test)
 {
     static uint32_t k_run, k_rate, k_role, k_test, off, done;
-    unsigned role = s->is_master | s->has_mref << 1;
+    unsigned role = s->is_master | (sg_clock_state(s) == 1) << 1;   /* verrouillé : émission permise */
     uint32_t tok, at;
     int same = done && s->rate == k_rate && role == k_role && test == k_test;
     int due = same && sg_switch_pending(s, &tok, &at) && (int32_t)(at - sg_now()) <= (int32_t)SW_PREP(s->rate);
