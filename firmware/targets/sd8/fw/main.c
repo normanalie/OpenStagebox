@@ -144,7 +144,7 @@ static void check_collision(const uint8_t *f, unsigned len, uint32_t ms)
     coll_ms = ms; has_coll = 1;
     if (ms - coll_log_ms >= 1000 || !coll_log_ms) {
         coll_log_ms = ms | 1;
-        con_puts("COLLISION : trame recue avec notre adresse "); con_mac(dev.mac); con_putc('\n');
+        con_puts("COLLISION : notre adresse "); con_mac(dev.mac); con_putc('\n');
     }
 }
 

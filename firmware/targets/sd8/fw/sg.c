@@ -535,7 +535,7 @@ static unsigned tunnel_sd8(const sg_t *s, unsigned sub, const uint8_t *tx, unsig
         return sd8_state(d);
     case 0x11: return sd8_state(d);
     default:
-        con_puts("tunnel 53 : sous-commande inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
+        con_puts("tunnel 53 : inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
         return 0;
     }
 }
@@ -889,6 +889,9 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             uint32_t t2 = now_st(s, st);                  /* arrivée : horodatage matériel */
             uint8_t *b = own_hdr(eth(s, src, 0), 3, 0x04, S_SYNC, 0x03, 0x09);
             memset(b, 0, 28);
+            /* Témoin de la demande renvoyé : le DSPRO esclave numérote ses demandes (rafales de 10)
+             * et ne reconnaît une réponse qu'à son numéro ; à 0, il recommençait sans fin. */
+            memcpy(b - 8, p + 14, 8);
             /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
              * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
             uint32_t t3 = now_st(s, sg_quiet_now()) + 1;   /* + 1 : la copie de la trame (16 MHz) */

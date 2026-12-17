@@ -35,6 +35,8 @@ Limites assumées de la comparaison :
    takes the master role publishes words 10 and 11 = (5, date): muted, sound back at that date, chosen by
    itself (LV1 sends no activate_config to a stagebox that becomes master). The old master announced
    (2, date) then (1, 1); a slave stays muted until a master publishes bit 4. The reference published (0, 1).
+   A sync reply (op 3) carries the cookie of its request: a DSPRO slave numbers its requests and ignored
+   replies with cookie 0, so it never locked to the stagebox (capture of 2026-12-17).
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -194,7 +196,11 @@ def handle(self, src, dst, p, now):
             self.pending, self.activation = (nxt, now + s32(at - st) / rate), (nxt, at)
             self.changed()
         p = p[:62] + bytes(8) + p[70:]          # mots 10 et 11 : état de coupure, pas une date
-    return _handle(self, src, dst, p, now)
+    out = _handle(self, src, dst, p, now)
+    if len(p) >= 26 and struct.unpack_from('<HHB', p, 6) == (fake_d.S_SYNC, fake_d.S_SYNC, 0x02) and out:
+        # Témoin de la demande renvoyé dans la réponse (le DSPRO numérote ses demandes).
+        out = [(d, f[:14] + p[14:22] + f[22:]) + tuple(r) for d, f, *r in out]
+    return out
 
 
 def st_set_config(self, src, b, now):
@@ -485,7 +491,8 @@ class Scenario:
     def a_sync_request(self):
         rnd = self.rnd
         t1 = rnd.choice([rnd.getrandbits(32), 0x1000, 0x1000])
-        self.frame(rnd.choice(SLAVES), self.mac, header(3, 9, 9, 0x02, 0x09, minor=4) + struct.pack('<I', t1) + b'\0' * 16,
+        cookie = struct.pack('<Q', rnd.choice([0, rnd.getrandbits(64)]))
+        self.frame(rnd.choice(SLAVES), self.mac, header(3, 9, 9, 0x02, 0x09, cookie, minor=4) + struct.pack('<I', t1) + b'\0' * 16,
                    vlan=True)
 
     def a_noise(self):
