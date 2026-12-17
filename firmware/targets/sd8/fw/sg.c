@@ -199,7 +199,7 @@ static void start_sync(sg_t *s, uint32_t ms)
 static void stand_down(sg_t *s)
 {
     if (s->is_master) {
-        con_puts("horloge : plus maître\n");
+        con_puts("horloge : plus maitre\n");
         s->is_master = 0; s->has_switch = 0;
         s->trans_state = 0; s->trans_value = 1;
     }
@@ -891,7 +891,7 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             memset(b, 0, 28);
             /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
              * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
-            uint32_t t3 = now_st(s, sg_now());
+            uint32_t t3 = now_st(s, sg_quiet_now()) + 1;   /* + 1 : la copie de la trame (16 MHz) */
             if (s32(t3 - t2) < 1) t3 = t2 + 1;
             put32(b + 4, t1); put32(b + 12, t2); put32(b + 20, t3);
             emit(s, b + 28);

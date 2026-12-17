@@ -7,6 +7,7 @@ void sg_clock_trim(int32_t t) { (void)t; }
 void sg_send(const uint8_t *f, unsigned l) { (void)f; (void)l; }
 void sg_audio_reg(unsigned n, uint32_t v) { (void)n; (void)v; }
 uint32_t sg_now(void) { return 0; }   /* 0 : le firmware retombe sur t2 + 1, comme fake_d */
+uint32_t sg_quiet_now(void) { return sg_now(); }
 uint32_t sg_meter(unsigned ch) { (void)ch; return 0; }
 void sg_preamp_changed(void) { }
 void sg_dna(uint8_t out[8]) { for (int i = 0; i < 8; i++) out[i] = 0; }

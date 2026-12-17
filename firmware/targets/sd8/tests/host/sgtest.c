@@ -26,6 +26,7 @@ void sg_clock_trim(int32_t trim) { (void)trim; }
 void sg_audio_reg(unsigned n, uint32_t v) { (void)n; (void)v; }
 static uint32_t now_st_host;
 uint32_t sg_now(void) { return now_st_host; }   /* instant d'arrivée : le firmware rend t2 + 1, comme fake_d */
+uint32_t sg_quiet_now(void) { return sg_now(); }
 static int ref_meters;
 uint32_t sg_meter(unsigned ch) { return ref_meters ? (uint32_t)(8388608.0 * pow(10.0, (-6.0 * (ch + 1)) / 20.0)) : 0; }
 void sg_preamp_changed(void) { }
