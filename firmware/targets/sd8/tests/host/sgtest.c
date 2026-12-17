@@ -62,6 +62,7 @@ int main(int argc, char **argv)
             now_st_host = st;
             sg_handle(&dev, frame, n, st, ms);
         } else if (line[0] == 'T') {
+            now_st_host = st;
             sg_tick(&dev, st, ms);
         } else return 2;
         puts(".");

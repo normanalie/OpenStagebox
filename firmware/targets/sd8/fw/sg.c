@@ -894,7 +894,7 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             memcpy(b - 8, p + 14, 8);
             /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
              * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
-            uint32_t t3 = now_st(s, sg_quiet_now()) + 1;   /* + 1 : la copie de la trame (16 MHz) */
+            uint32_t t3 = now_st(s, sg_quiet_now());
             if (s32(t3 - t2) < 1) t3 = t2 + 1;
             put32(b + 4, t1); put32(b + 12, t2); put32(b + 20, t3);
             emit(s, b + 28);
@@ -957,12 +957,16 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
             /* Mot 5 (« SOE Master Sticky ») à 1 dans les deux premières balises après la prise du
              * rôle, comme le DSPRO : un pilote Mac esclave réinitialise alors son estimation. Mots 8
              * et 9 : configuration activée et sa date, tant qu'elle n'a pas démarré (1 = pas de date). */
-            put32(b, now_st(s, st)); put32(b + 16, s->rate);
+            put32(b + 16, s->rate);
             if (s->sticky) { s->sticky--; put32(b + 20, 1); }
             put32(b + 28, s->running);
             if (s->has_pending) { put32(b + 32, s->pending_token); put32(b + 36, s->activation_at); }
             else put32(b + 36, 1);
             put32(b + 40, s->trans_state); put32(b + 44, s->trans_value);
+            /* Mot 0 lu au départ, hors du passage des paquets audio, comme le DSPRO (ses mots 0
+             * avancent d'exactement 4 800) : lu en début de boucle, il retardait de plusieurs
+             * échantillons, variables, et un esclave DSPRO se recale dès 8 échantillons d'écart. */
+            put32(b, now_st(s, sg_quiet_now()));
             emit(s, b + 48);
         }
         return;

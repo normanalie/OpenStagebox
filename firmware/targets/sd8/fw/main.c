@@ -46,7 +46,7 @@ static void mcu_pause(void) { R_MCU_RUN = 0; run_at = R_MS + 300; if (!run_at) r
 void audio_hw(unsigned n, uint32_t v) { AUD(n) = v; }
 uint32_t audio_ms(void) { return R_MS; }
 uint32_t sg_now(void) { return R_ST; }
-uint32_t sg_quiet_now(void) { return audio_quiet_now(); }
+uint32_t sg_quiet_now(void) { return audio_quiet_now() + 1; }   /* + 1 : copie de la trame à 16 MHz */
 uint32_t sg_meter(unsigned ch) { return AUD(16 + ch) & 0xffffff; }
 static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
 void sg_preamp_changed(void) { pre_dirty = 1; }
@@ -162,7 +162,7 @@ static void led_tick(uint32_t ms, uint32_t links)
     if (ok != adda_ok || !adda_said) {
         adda_said = 1; adda_ok = ok;
         if (!ok) con_puts("convertisseurs : pas d'horloge TDM (0x0F bit 31)\n");
-        else con_puts("convertisseurs : horloge TDM presente\n");
+        else con_puts("convertisseurs : TDM presente\n");
     }
 
     struct led_in in;
@@ -243,7 +243,7 @@ int main(void)
             /* Le mode reste figé jusqu'au prochain démarrage (LV1 ne relit les propriétés qu'à
              * son démarrage) : une ligne sur la console seulement. */
             sel = mode_pos(R_MCU_CTRL);
-            con_puts("selecteur change (position "); con_hex(sel, 1); con_puts(") : pris en compte au prochain demarrage\n");
+            con_puts("selecteur change (position "); con_hex(sel, 1); con_puts(") : au prochain demarrage\n");
         }
         if (network()) {
             sg_tick(&dev, R_ST, ms);
