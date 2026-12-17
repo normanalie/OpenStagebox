@@ -43,8 +43,6 @@
 
 struct sg_prop { uint32_t id; uint8_t used, len; uint8_t data[SG_PROPLEN]; };
 struct sg_seen { uint8_t used; uint8_t mac[6]; uint32_t t1, ms; };
-struct sg_start { uint8_t used; uint32_t token, at; };
-
 typedef struct sg {
     const struct sg_identity *id;             /* identité présentée (identity.h) */
     uint8_t mac[6];
@@ -69,14 +67,13 @@ typedef struct sg {
     uint32_t sync_t1, sync_next_ms;
     uint32_t trans_state, trans_value;        /* maître : transition annoncée dans la balise */
     uint8_t has_switch; uint32_t switch_at;   /* échéance en compteur local */
-    uint32_t next_beacon_ms;
+    uint32_t next_beacon_ms; uint8_t sticky;  /* maître : balises restantes avec le mot 5 à 1 */
     struct sg_seen seen[4]; uint8_t seen_i;
     /* routage */
     uint32_t token, activated, running;
     uint8_t has_pending; uint32_t pending_token, pending_at;   /* échéance en compteur local */
-    uint32_t activation_token, activation_at;
+    uint32_t activation_at;                   /* date de départ de pending_token, compteur du maître */
     uint8_t has_net; uint32_t net_token;
-    struct sg_start starts[4]; uint8_t starts_i;
     uint16_t cfg_len; uint8_t cfg[SG_MAXCFG];
     /* propriétés */
     struct sg_prop props[SG_NPROPS]; uint8_t props_i;

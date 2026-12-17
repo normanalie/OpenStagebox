@@ -27,6 +27,11 @@ Limites assumées de la comparaison :
    announce_master; rate 0 means "rate unchanged". Seen on a commercial device, 2026-12-15. The reference
    stood down at once and compared the rate, so LV1's repeated set_master(new, rate 0) got 0 forever.
    check_handover tests the LV1 sequence.
+ - deliberate difference (issue 5): a slave starts a configuration at the date its master publishes,
+   as the Waves driver and the SGS server do: beacon word 8 = token about to start, word 9 = its date on
+   the master counter (1 = no date yet). The reference estimated the date at a fixed lead after
+   set_config and read words 10 and 11 (mute state, not a date). A master publishes words 8 and 9 while
+   an activated configuration has not started, and word 5 = 1 in its first two beacons.
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -171,6 +176,60 @@ def init(self, *a, **k):
 
 FakeD.__init__ = init
 
+
+# Écart voulu (issue 5), voir l'en-tête : bascule de l'esclave sur les mots 8 et 9 de la balise.
+_handle, _st_set_config, _become_master = FakeD.handle, FakeD.st_set_config, FakeD.become_master
+
+
+def handle(self, src, dst, p, now):
+    if len(p) >= 70 and struct.unpack_from('<HHB', p, 6) == (fake_d.S_SYNC, fake_d.S_SYNC, 0x01) \
+            and not p[11] & 0x80 and self.master and src == self.master[0] and src != self.mac:
+        st, nxt, at = struct.unpack_from('<I', p, 22)[0], *struct.unpack_from('<II', p, 54)
+        if not self.is_master and nxt == self.token and self.running != self.token and at != 1 and \
+                not (self.pending and self.pending[0] == nxt and self.activation == (nxt, at)):
+            rate = struct.unpack_from('<I', p, 38)[0] or self.clock.rate      # celle de cette balise
+            self.pending, self.activation = (nxt, now + s32(at - st) / rate), (nxt, at)
+            self.changed()
+        p = p[:62] + bytes(8) + p[70:]          # mots 10 et 11 : état de coupure, pas une date
+    return _handle(self, src, dst, p, now)
+
+
+def st_set_config(self, src, b, now):
+    out = _st_set_config(self, src, b, now)
+    if self.master is not None and not self.is_master and not struct.unpack_from('<I', out)[0]:
+        self.pending = None                    # la date viendra de la balise du maître
+    return out
+
+
+def become_master(self, now, cls, prio, rate):
+    if not self.is_master:
+        self.sticky = 2
+    return _become_master(self, now, cls, prio, rate)
+
+
+def master_tick(self, now):
+    out = []
+    if self.switch and now >= self.switch:
+        self.switch, self.trans = None, (1, 1)
+        self.changed()
+    if self.trans[0] == 5 and self.pending is None:
+        self.trans = (0, 1)
+    if now >= self.next_beacon:
+        self.next_beacon = max(self.next_beacon + fake_d.BEACON_INTERVAL, now - fake_d.BEACON_INTERVAL)
+        sticky = 1 if getattr(self, 'sticky', 0) else 0
+        if sticky:
+            self.sticky -= 1
+        nxt, at = (self.pending[0], self.activation[1]) if self.pending else (0, 1)
+        hdr = struct.pack('<HHHHHBBH', 0x0501, 0, 0x0401, fake_d.S_SYNC, fake_d.S_SYNC, 0x01, 0x09, 0) + b'\0' * 8
+        body = struct.pack('<12I', self.now_st(now), 0, 0, 0, self.clock.rate, sticky, 0, self.running,
+                           nxt, at, self.trans[0], self.trans[1])
+        out.append((BCAST, hdr + body, fake_d.SYNC_VLAN))
+    return out
+
+
+FakeD.handle, FakeD.st_set_config, FakeD.become_master, FakeD.master_tick = \
+    handle, st_set_config, become_master, master_tick
+fake_d.HANDLERS[(fake_d.S_STREAM, 0x1e)] = st_set_config
 
 # Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
@@ -385,8 +444,10 @@ class Scenario:
             (d.clock.master_st(self.now()) + rnd.randrange(-3, 4)) & 0xffffffff
         tstate = rnd.choice([0, 0, 1, 2, 5])
         tval = (st + rnd.choice([-4096, 512, 8192, 20480])) & 0xffffffff if tstate in (2, 5) else 1
-        body = struct.pack('<12I', st, 0, 0, 0, rnd.choice([d.clock.rate] * 6 + RATES), 0, 0,
-                           rnd.choice(TOKENS + [d.token, d.token]), 0, 1, tstate, tval)
+        nxt = rnd.choice([0, 0] + TOKENS + [d.token, d.token])
+        at = (st + rnd.choice([-4096, 512, 8192, 20480])) & ~511 & 0xffffffff if nxt and rnd.random() < 0.7 else 1
+        body = struct.pack('<12I', st, 0, 0, 0, rnd.choice([d.clock.rate] * 6 + RATES), rnd.randrange(2), 0,
+                           rnd.choice(TOKENS + [d.token, d.token]), nxt, at, tstate, tval)
         if rnd.random() < 0.1:
             body = body[:20]
         self.frame(src, BCAST, header(0, 9, 9, 0x01, 0x09, minor=4) + body, vlan=rnd.random() < 0.8)

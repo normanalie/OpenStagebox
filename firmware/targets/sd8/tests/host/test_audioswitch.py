@@ -16,10 +16,11 @@ between the last packet of the old one and the first packet of the new one:
    32). When that gap is too short for the writes (8 samples per packet with two streams), the
    emission is cut first instead;
  - after the switch, the same tables as when the new configuration is programmed from nothing;
- - the date is the one the device knows: activate_config as clock master, the master's beacon
-   (transition_state 5) or the fixed lead after set_config as slave, whether the beacon comes
-   before or after that lead; a beacon that already shows the new token never makes it start
-   before its date.
+ - the date is the one the device knows: activate_config as clock master; as slave, the one the
+   master publishes in its beacon (word 8 = token about to start, word 9 = its date on the master
+   counter, 1 = no date yet), as the Waves driver and the SGS server read it. A date already passed
+   when the beacon arrives, or a beacon whose running token (word 7) is already the new one: switch
+   at once. No beacon, or word 8 without a date: the old configuration keeps running.
 
     test_audioswitch.py <audioswitch executable>
 """
@@ -37,7 +38,6 @@ BCAST = b'\xff' * 6
 SG = b'\x89\x08'
 TA, TB = 0x11110001, 0x22220002
 MOFF = 0x40000000                          # slave: master counter = local counter + MOFF
-SLAVE_LEAD = 10240                         # fw/sg.c, at 48 kHz
 TC, TD, TE = 0x33330003, 0x44440004, 0x55550005
 TABLES = {0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
 SW_WRITE = 5                               # fw/audio.c: samples kept for the writes
@@ -96,9 +96,10 @@ def window(old, new):
     return (lo, hi) if math.ceil(lo + 1) + SW_WRITE <= gap - 1 else None
 
 
-def beacon(st, token, tstate=0, tval=1):
+def beacon(st, token, nxt=0, at=1):
+    """Master beacon: running token (word 7), next token (word 8) and its date (word 9)."""
     return BCAST + M + SG + hdr(9, 9, 0x01, 0x09, 0, minor=4, ctx=0) + \
-        struct.pack('<12I', st & 0xffffffff, 0, 0, 0, 48000, 0, 0, token, 0, 1, tstate, tval & 0xffffffff)
+        struct.pack('<12I', st & 0xffffffff, 0, 0, 0, 48000, 0, 0, token, nxt, at & 0xffffffff, 0, 1)
 
 
 def align512(x):
@@ -233,48 +234,48 @@ def slave_bench(exe, t_cfg):
     b = Bench(exe)
     b.cmds.append('S %d' % MOFF)
     b.frame(100, set_config(TA, *CFG[TA], 2))
-    b.loop(200, t_cfg)
+    b.frame(200, beacon(200 + MOFF, TA))             # the master already runs TA: it starts at once
+    b.loop(201, t_cfg)
     b.frame(t_cfg, set_config(TB, *CFG[TB], 4))
     return b
 
 
-def scenario_slave(exe, ref, beacon_at=None, tval=None, tstate=5, token=TA):
-    """Locked slave. Without a beacon, the switch is at the fixed lead after set_config. Else one
-    beacon at `beacon_at` announces `tval` (master counter) with `tstate`, carrying `token`."""
+def scenario_slave(exe, ref, name, beacon_at=None, token=TA, nxt=0, at=1):
+    """Locked slave, set_config at t_cfg, then one master beacon at `beacon_at` (local counter)
+    carrying words 7, 8 and 9. `at` is a local date, published on the master counter."""
     t_cfg = 15005
-    estimate = align512(t_cfg + MOFF + SLAVE_LEAD) - MOFF
     b = slave_bench(exe, t_cfg)
-    if beacon_at is None:
+    if beacon_at is not None:
+        b.loop(t_cfg + 1, beacon_at)
+        b.frame(beacon_at, beacon(beacon_at + MOFF, token, nxt, at + MOFF if at != 1 else 1))
+        b.loop(beacon_at + 1, t_cfg + 14000)
+    else:
         b.loop(t_cfg + 1, t_cfg + 14000)
-        return check_switch('slave, fixed lead after set_config', b.run()[0], t_cfg, estimate, ref)
-    b.loop(t_cfg + 1, beacon_at)
-    b.frame(beacon_at, beacon(beacon_at + MOFF, token, tstate, tval))
-    b.loop(beacon_at + 1, t_cfg + 14000)
     w, _ = b.run()
-    if tstate != 5:
-        return check_switch('slave, beacon already showing the new token, no start time', w, t_cfg, estimate, ref)
-    date = tval - MOFF
-    if beacon_at < date:
-        return check_switch('slave, beacon announcing %+d before the date' % (date - estimate), w, t_cfg, date, ref)
-    # The date has passed when the beacon arrives: switch at once, never before the beacon.
-    return check_switch('slave, beacon announcing a date already passed', w, t_cfg, date, ref,
-                        late=(beacon_at, beacon_at + 200))
+    if token == TB or (nxt == TB and at != 1 and at <= beacon_at):
+        return check_switch(name, w, t_cfg, beacon_at if token == TB else at, ref,
+                            late=(beacon_at, beacon_at + 200))
+    if nxt == TB and at != 1:
+        return check_switch(name, w, t_cfg, at, ref)
+    after = [x for x in w if x[0] >= t_cfg and x[1] in TABLES]
+    return [('%s: nothing written, the old configuration keeps running' % name, not after, after[:3])]
 
 
 exe = sys.argv[1]
 ref = reference(exe, TB)
 t_cfg = 15005
-estimate = align512(t_cfg + MOFF + SLAVE_LEAD) - MOFF
+date = align512(t_cfg + MOFF + 8000) - MOFF                     # a 512-aligned date on the master counter
 checks = []
 checks += scenario_master(exe, ref)
 checks += scenario_master(exe, reference(exe, TC), TA, TC)      # buffer 80 to 224
 checks += scenario_master(exe, reference(exe, TE), TC, TE)      # 224 to 80, PC driver at 32
 checks += scenario_master(exe, reference(exe, TD), TA, TD)      # 80 to 40: gap of 8 samples
-checks += scenario_slave(exe, ref)
-checks += scenario_slave(exe, ref, beacon_at=t_cfg + 2000, tval=estimate + MOFF + 1024)
-checks += scenario_slave(exe, ref, beacon_at=t_cfg + 2000, tval=estimate + MOFF - 1536)
-checks += scenario_slave(exe, ref, beacon_at=estimate - 300, tval=estimate + MOFF - 1024)
-checks += scenario_slave(exe, ref, beacon_at=t_cfg + 2000, tval=1, tstate=0, token=TB)
+checks += scenario_slave(exe, ref, 'slave, no beacon')
+checks += scenario_slave(exe, ref, 'slave, beacon announcing the date ahead', t_cfg + 2000, nxt=TB, at=date)
+checks += scenario_slave(exe, ref, 'slave, beacon announcing the date 300 before it', date - 300, nxt=TB, at=date)
+checks += scenario_slave(exe, ref, 'slave, beacon announcing a date already passed', date + 300, nxt=TB, at=date)
+checks += scenario_slave(exe, ref, 'slave, beacon already running the new token', t_cfg + 2000, token=TB)
+checks += scenario_slave(exe, ref, 'slave, next token without a date', t_cfg + 2000, nxt=TB)
 for name, ok, detail in checks:
     print('  %-96s %s' % (name, 'conforme' if ok else 'FAUX %s' % (detail,)))
 sys.exit(0 if all(ok for _, ok, _ in checks) else 1)
