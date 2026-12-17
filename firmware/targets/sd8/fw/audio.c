@@ -78,10 +78,17 @@ static unsigned stage(const sg_t *s, uint32_t token, unsigned test, int everythi
 /* Writes the staged configuration: packet sizes, header list, then every register (rewriting an
  * unchanged one is harmless): channels and switch-on of the streams, received streams, map,
  * token, offset, delay, reception switch-on. */
+static uint32_t quiet, q_rate;   /* phases (compteur du maître mod 32) sans audio sur le fil ; 0 : toutes */
+static void quiet_mask(void);
+
 static void commit(void)
 {
     static const uint8_t order[] = { 14, 15, 16, 17, 8, 9, 10, 11, 4, 5, 6, 7, 3, 1, 2, 0 };
     put(18, nx_reg[18]);
+    /* Décalage avant toute mise en marche d'un flux : sinon le premier paquet part daté du compteur
+     * local (relevé le 2026-12-17 au verrouillage d'un esclave, un paquet décalé de 171 millions
+     * d'échantillons, et le serveur en erreur). */
+    put(1, nx_reg[1]);
     for (unsigned i = 0; i < dn; i++) {
         unsigned e = dl[i];
         if (e >= TX_ON) { e -= TX_ON; put(14 + e, nx_reg[14 + e]); put(8 + e, nx_reg[8 + e]); continue; }
@@ -92,6 +99,7 @@ static void commit(void)
         if (order[i] == 3) for (unsigned k = 0; k < 64; k++) audio_hw(12, k << 4 | nx_map[k]);
         put(order[i], nx_reg[order[i]]);
     }
+    quiet_mask();
 }
 
 static void tx_off(void) { for (unsigned t = 0; t < SG_HW_TX; t++) put(8 + t, 0); }
@@ -125,6 +133,35 @@ static uint32_t gap(void)
     return g;
 }
 
+/* Phases sûres pour une réponse de synchronisation : à la date d - 1 (d multiple de 8), chaque
+ * flux dont la taille de paquet divise d part sur le fil ; une trame du processeur attend derrière
+ * (jusqu'à 9 échantillons avec deux flux de 8 voies et 32 échantillons). Une phase est sûre si le
+ * fil est libre sur elle et les deux suivantes (copie de la trame, puis la trame). */
+static void quiet_mask(void)
+{
+    uint32_t busy = 0, end = 0;
+    for (unsigned k = 7; k < 64; k += 8) {                /* deux tours : l'occupation peut déborder */
+        uint32_t bytes = 0;
+        for (unsigned t = 0; t < SG_HW_TX; t++)
+            if (hw_reg[8 + t] & 0x10 && (k + 1) % fpp(hw_reg, t) == 0)
+                bytes += 8 + 48 + 4 * (hw_reg[8 + t] & 15) * fpp(hw_reg, t) + 4 + 12;
+        if (!bytes) continue;
+        uint32_t start = end > k ? end : k;
+        end = start + (bytes * (q_rate / 100) + 124999) / 125000 + 1;
+        for (uint32_t p = start; p < end; p++) busy |= 1u << (p & 31);
+    }
+    quiet = ~(busy | busy >> 1 | busy << 31 | busy >> 2 | busy << 30);
+}
+
+uint32_t audio_quiet_now(void)
+{
+    for (unsigned n = 0; n < 4096; n++) {                 /* au plus quelques échantillons */
+        uint32_t c = sg_now();
+        if (!quiet || quiet >> ((c + hw_reg[1]) & 31) & 1) return c;
+    }
+    return sg_now();
+}
+
 static void report(unsigned r)
 {
     con_puts("audio : emis "); con_hex(r >> 8, 1); con_puts(" recus "); con_hex(r & 0xff, 1); con_putc('\n');
@@ -136,6 +173,7 @@ int audio_follow(sg_t *s, unsigned test)
     unsigned role = s->is_master | (sg_clock_state(s) == 1) << 1;   /* verrouillé : émission permise */
     uint32_t tok, at;
     int same = done && s->rate == k_rate && role == k_role && test == k_test;
+    q_rate = s->rate;
     int due = same && sg_switch_pending(s, &tok, &at) && (int32_t)(at - sg_now()) <= (int32_t)SW_PREP(s->rate);
 
     if (due || (same && s->running != k_run)) {
