@@ -153,6 +153,7 @@ static void set_rate(sg_t *s, uint32_t rate, uint32_t st)
     if (rate && rate != s->rate) {
         if (s->has_pending) s->pending_at = rescale(s->pending_at, st, s->rate, rate);
         if (s->has_switch) s->switch_at = rescale(s->switch_at, st, s->rate, rate);
+        if (s->trans_state == 5) s->unmute_at = rescale(s->unmute_at, st, s->rate, rate);
         s->rate = rate;
         sg_set_rate(rate);
         servo_reset(&s->servo); sg_clock_trim(0);
@@ -219,18 +220,26 @@ static void follow(sg_t *s, const uint8_t *m, unsigned cls, unsigned prio, uint3
 
 static void become_master(sg_t *s, unsigned cls, unsigned prio, uint32_t rate, uint32_t st, uint32_t ms)
 {
-    if (!s->is_master) {
+    int taking = !s->is_master;
+    if (taking) {
         /* Garder la base de temps suivie jusque-là ; sinon la nôtre. */
         if (!s->has_mref) { s->moff = 0; s->has_mref = 1; }
         con_puts("horloge : nous sommes MAITRE\n");
         s->is_master = 1; s->has_switch = 0;
         s->sync_left = 0; s->synced = 1;
         servo_reset(&s->servo); sg_clock_trim(0);          /* notre quartz devient la référence */
-        s->trans_state = 0; s->trans_value = 1;
         s->next_beacon_ms = ms; s->sticky = 2;
     }
     memcpy(s->master, s->mac, 6); s->m_class = (uint8_t)cls; s->m_prio = (uint8_t)prio; s->has_master = 1;
     set_rate(s, rate, st);
+    if (taking) {
+        /* L'ancien maître a annoncé « coupé à telle date » (mot 10 = 2, puis 1) : ses esclaves se
+         * sont coupés et attendent du nouveau maître « son rendu à telle date » (bit 4). Le DSPRO le
+         * publie avec la date de l'activate_config que LV1 lui envoie ; LV1 n'en envoie pas au SD8
+         * qui devient maître : nous fixons la date nous-mêmes. Sans cela, le DSPRO restait coupé. */
+        uint32_t cur = now_st(s, st), at = align512(cur + lead(s, ACTIVATE_LEAD));
+        s->trans_state = 5; s->trans_value = at; s->unmute_at = st + (at - cur);
+    }
 }
 
 static void schedule_switch(sg_t *s, uint32_t st)
@@ -630,7 +639,7 @@ static uint8_t *body_activate(sg_t *s, uint8_t *b, const uint8_t *q, uint32_t st
     uint32_t at = align512(cur + lead(s, ACTIVATE_LEAD));
     s->activation_at = at;
     s->has_pending = 1; s->pending_token = token; s->pending_at = st + (at - cur);
-    if (s->is_master) { s->trans_state = 5; s->trans_value = at; }
+    if (s->is_master) { s->trans_state = 5; s->trans_value = at; s->unmute_at = s->pending_at; }
     con_puts("activate "); con_hex(token, 8); con_puts(" a "); con_hex(at, 8); con_putc('\n');
     put32(b, OK); put32(b + 4, at);
     return b + 8;
@@ -936,7 +945,7 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
     running_token(s, st);
     if (s->is_master) {
         if (s->has_switch && s32(st - s->switch_at) >= 0) { s->has_switch = 0; s->trans_state = 1; s->trans_value = 1; }
-        if (s->trans_state == 5 && !s->has_pending) { s->trans_state = 0; s->trans_value = 1; }
+        if (s->trans_state == 5 && !s->has_pending && s32(st - s->unmute_at) >= 0) { s->trans_state = 0; s->trans_value = 1; }
         if (s32(ms - s->next_beacon_ms) >= 0) {          /* balise, 10 fois par seconde */
             s->next_beacon_ms += BEACON_INTERVAL_MS;
             if (s32(ms - BEACON_INTERVAL_MS - s->next_beacon_ms) > 0) s->next_beacon_ms = ms - BEACON_INTERVAL_MS;

@@ -140,6 +140,14 @@ switch, the first packet with the new token carries the switch date. The switch 
 As clock master, the stagebox publishes words 8 and 9 the same way, and word 5 = 1 in its first two beacons after it
 takes the role, as a commercial SoundGrid device does.
 
+Words 10 and 11 carry the mute state of a master handover (bits of word 10: 1 = muted, 2 = mute at the date in
+word 11, 4 = sound back at the date in word 11). Seen with LV1 16.5 and a commercial SoundGrid device, 2026-12-17: the
+old master publishes (2, date), then (1, 1); its slaves mute at that date and stay muted until a master publishes bit 4.
+The new master publishes (1, 1), then (5, date) with the date of the next `activate_config`, then (0, 1). LV1 sends no
+`activate_config` to a stagebox that becomes master, so the stagebox publishes (5, date) itself as soon as it takes
+the role, with the same lead as an activation (11,264 samples at 48 kHz). An earlier build published (0, 1): the
+commercial device stayed muted and the LV1 server fell to 0 %.
+
 A slave that is not yet locked to its master sends nothing: its sample counter is not the master's, so its packets
 would be dated wrong. Its streams start when it locks.
 

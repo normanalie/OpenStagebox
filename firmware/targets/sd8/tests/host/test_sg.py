@@ -31,7 +31,10 @@ Limites assumées de la comparaison :
    as the Waves driver and the SGS server do: beacon word 8 = token about to start, word 9 = its date on
    the master counter (1 = no date yet). The reference estimated the date at a fixed lead after
    set_config and read words 10 and 11 (mute state, not a date). A master publishes words 8 and 9 while
-   an activated configuration has not started, and word 5 = 1 in its first two beacons.
+   an activated configuration has not started, and word 5 = 1 in its first two beacons. A device that
+   takes the master role publishes words 10 and 11 = (5, date): muted, sound back at that date, chosen by
+   itself (LV1 sends no activate_config to a stagebox that becomes master). The old master announced
+   (2, date) then (1, 1); a slave stays muted until a master publishes bit 4. The reference published (0, 1).
 """
 import os, random, struct, subprocess, sys, zlib
 
@@ -202,9 +205,25 @@ def st_set_config(self, src, b, now):
 
 
 def become_master(self, now, cls, prio, rate):
-    if not self.is_master:
+    taking = not self.is_master
+    out = _become_master(self, now, cls, prio, rate)
+    if taking:
+        # Son rendu à une date fixée par nous (état 5) : les esclaves de l'ancien maître se sont coupés.
         self.sticky = 2
-    return _become_master(self, now, cls, prio, rate)
+        cur = self.now_st(now)
+        at = u32((cur + fake_d.ACTIVATE_LEAD * self.clock.rate // 48000 + 511) & ~511)
+        self.trans, self.unmute = (5, at), now + u32(at - cur) / self.clock.rate
+    return out
+
+
+_st_activate = FakeD.st_activate
+
+
+def st_activate(self, src, b, now):
+    out = _st_activate(self, src, b, now)
+    if self.is_master and self.trans[0] == 5 and self.pending:
+        self.unmute = self.pending[1]
+    return out
 
 
 def master_tick(self, now):
@@ -212,7 +231,7 @@ def master_tick(self, now):
     if self.switch and now >= self.switch:
         self.switch, self.trans = None, (1, 1)
         self.changed()
-    if self.trans[0] == 5 and self.pending is None:
+    if self.trans[0] == 5 and self.pending is None and now >= getattr(self, 'unmute', 0):
         self.trans = (0, 1)
     if now >= self.next_beacon:
         self.next_beacon = max(self.next_beacon + fake_d.BEACON_INTERVAL, now - fake_d.BEACON_INTERVAL)
@@ -227,8 +246,9 @@ def master_tick(self, now):
     return out
 
 
-FakeD.handle, FakeD.st_set_config, FakeD.become_master, FakeD.master_tick = \
-    handle, st_set_config, become_master, master_tick
+FakeD.handle, FakeD.st_set_config, FakeD.become_master, FakeD.master_tick, FakeD.st_activate = \
+    handle, st_set_config, become_master, master_tick, st_activate
+fake_d.HANDLERS[(fake_d.S_STREAM, 0x1c)] = st_activate
 fake_d.HANDLERS[(fake_d.S_STREAM, 0x1e)] = st_set_config
 
 # Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les

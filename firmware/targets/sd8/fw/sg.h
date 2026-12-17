@@ -65,7 +65,8 @@ typedef struct sg {
     uint8_t bwi, bwn, has_bcorr;
     int32_t bcorr, best_rtt;
     uint32_t sync_t1, sync_next_ms;
-    uint32_t trans_state, trans_value;        /* maître : transition annoncée dans la balise */
+    uint32_t trans_state, trans_value;        /* maître : transition annoncée dans la balise (mots 10, 11) */
+    uint32_t unmute_at;                       /* maître : date locale du son rendu (état 5) */
     uint8_t has_switch; uint32_t switch_at;   /* échéance en compteur local */
     uint32_t next_beacon_ms; uint8_t sticky;  /* maître : balises restantes avec le mot 5 à 1 */
     struct sg_seen seen[4]; uint8_t seen_i;
