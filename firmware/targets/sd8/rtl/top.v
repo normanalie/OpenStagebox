@@ -117,6 +117,8 @@ module top #(
     wire [15:0] n_good, n_bad, n_lost, n_sent;
     wire rx_avail, rx_pop, tx_we, tx_send, tx_busy;
     wire [10:0] rx_len, tx_len;
+    wire [9:0] tx_stamp;                 // horodatage au départ : {oui, indice du mot}
+    wire [31:0] mtx; wire mtt;           // compteur du maître (bloc audio, c16)
     wire [31:0] rx_ts, rx_data, tx_data;
     wire [8:0] rx_addr, tx_addr;
     // Cases de 1 Ko : la plus longue trame de contrôle vue dans toutes les captures fait 560
@@ -145,7 +147,7 @@ module top #(
     // Les sorties changent quand tgl vaut 1, donc sur le front descendant de l'horloge RMII :
     // 10 ns d'établissement et 10 ns de maintien côté PHY.
     eth_txq txq (.cclk(clk16), .we(tx_we), .waddr(tx_addr), .wdata(tx_data),
-                 .send(tx_send), .len(tx_len), .busy(tx_busy),
+                 .send(tx_send), .len(tx_len), .stamp(tx_stamp), .busy(tx_busy), .mt(mtx), .mtt(mtt),
                  .clk(clk), .en(tgl), .hold(a_hold), .idle(q_idle),
                  .txen(q_txen), .txd(q_txd), .n_sent(n_sent));
     // Les paquets audio partent par le même port : l'émetteur audio retient la file du
@@ -291,7 +293,7 @@ module top #(
              .rx_avail(rx_avail), .rx_len(rx_len), .rx_ts(rx_ts),
              .rx_addr(rx_addr), .rx_data(rx_data), .rx_pop(rx_pop),
              .tx_we(tx_we), .tx_addr(tx_addr), .tx_data(tx_data),
-             .tx_send(tx_send), .tx_len(tx_len), .tx_busy(tx_busy),
+             .tx_send(tx_send), .tx_len(tx_len), .tx_stamp(tx_stamp), .tx_busy(tx_busy),
              .mac(mac), .st(st), .link({link1, link0}), .counters({n_lost, n_good}),
              .wclk(wclk), .trim(trim), .clkctl(clkctl), .pll_mon(pll_m),
              .tick_o(tick), .aud_we(aud_we), .aud_re(aud_re), .aud_a(aud_a), .aud_wd(aud_wd), .aud_rd(aud_rd),
@@ -321,7 +323,8 @@ module top #(
               .reg_we(aud_we), .reg_re(aud_re), .reg_a(aud_a), .reg_wd(aud_wd), .reg_rd(aud_rd),
               .adc(adc_v), .dac(aud_dac),
               .clk(clk), .rx_en(rx_en), .rx_dv(s0[2]), .rx_d(s0[1:0]), .mac(mac),
-              .tx_en(tgl), .txq_idle(q_idle), .tx_hold(a_hold), .txen(a_txen), .txd(a_txd));
+              .tx_en(tgl), .txq_idle(q_idle), .tx_hold(a_hold), .txen(a_txen), .txd(a_txd),
+              .mtx(mtx), .mtt(mtt));
 
     // ---------------------------------------------------------------- état relu par JTAG
     wire [HDR-1:0] dbg = {

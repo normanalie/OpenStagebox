@@ -122,7 +122,9 @@ unsigned sg_board_ok(void);                     /* 1 si les cartes ADDA et préa
 void sg_send(const uint8_t *frame, unsigned len);
 /* Réglage fin de la fréquence d'échantillonnage locale, en 1/16384 Hz (0 quand nous sommes maître). */
 void sg_clock_trim(int32_t trim);
-uint32_t sg_quiet_now(void);                   /* compteur au départ d'une trame envoyée maintenant, hors audio */
+/* Comme sg_send, mais le mot de 32 bits d'indice `word` (> 0) est remplacé par le matériel, au départ
+ * de la trame, par le compteur du maître (mot 0 d'une balise, t3 d'une réponse de synchronisation). */
+void sg_send_at(const uint8_t *frame, unsigned len, unsigned word);
 uint32_t sg_now(void);                         /* compteur d'échantillons à l'instant (même base que st) */
 void sg_set_rate(uint32_t rate);
 

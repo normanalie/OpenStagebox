@@ -86,12 +86,14 @@ module tb_top;
     endtask
 
     // ---------------------------------------------------------------- depuis le SD8
-    integer ftx, nd = 0, ntx = 0;
+    integer ftx, fst, nd = 0, ntx = 0;
     reg [7:0] cur = 0; reg started = 0; reg txp = 0;
     always @(posedge rclk0) begin
         txp <= txen0;
         if (txen0) begin
-            if (!started) begin if (txd0 == 2'b11) begin started <= 1; nd <= 0; end end
+            if (!started) begin if (txd0 == 2'b11) begin       // délimiteur : compteur du maître à cet instant
+                started <= 1; nd <= 0; $fwrite(fst, "%08x\n", dut.au.mt);
+            end end
             else begin
                 cur = {txd0, cur[7:2]};
                 nd <= nd + 1;
@@ -135,7 +137,7 @@ module tb_top;
     integer fj, before, t;
     initial begin
         $readmemh("rx.hex", rx);
-        ftx = $fopen("tx.txt", "w");
+        ftx = $fopen("tx.txt", "w"); fst = $fopen("txst.txt", "w");
         #(`BOOT_NS);                     // démarrage du firmware, choix du mode
         n = rx[pos] | rx[pos + 1] << 8;
         while (n != 0) begin
@@ -160,7 +162,7 @@ module tb_top;
         fj = $fopen("jtag.txt", "w");
         shift = 0; #100 drck = 1; #100 drck = 0; shift = 1;
         for (i = 0; i < 13312; i = i + 1) begin #50 $fwrite(fj, "%b", tdo); drck = 1; #50 drck = 0; end
-        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx);
+        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx); $fclose(fst);
         $display("tb_top : %0d trames injectées, %0d émises", nsent, ntx);
         $finish;
     end

@@ -32,6 +32,7 @@ import sd8_read
 DNA = 0x0123456789abcde                  # SIM_DNA par défaut de rtl/top.v
 C1 = bytes.fromhex('0a0000000001')
 M = bytes.fromhex('001cd1aa0001')
+SLAVE = bytes.fromhex('001cd1bb0001')
 BCAST = b'\xff' * 6
 SG = b'\x89\x08'
 TAG = b'\x81\x00\xe0\x00'
@@ -136,11 +137,36 @@ def switch_frames(mac):
         ('annonce : nous sommes maître', req(2, 0x11, struct.pack('<6sBBII', mac, 1, 2, 48000, 1), 1), True),
         ('set_config A', cfg(TA, 2), True),
         ('activate_config A', req(1, 0x1c, struct.pack('<IH', TA, 0), 3), True),
-        ('pause', PAUSE, 250),
+        ('pause', PAUSE, 50),
+    ] + [('synchronisation d\'un esclave %d' % i, mac + SLAVE + TAG + SG + hdr(9, 9, 0x02, 0x09, 0x100 + i, minor=4) +
+          struct.pack('<I', 0x1000 + i) + bytes(16), True) for i in range(4)] + [
+        ('pause', PAUSE, 200),
         ('set_config B, A en cours', cfg(TB, 4), True),
         ('activate_config B', req(1, 0x1c, struct.pack('<IH', TB, 0), 5), True),
         ('pause', PAUSE, 250),
     ]
+
+
+def check_stamps(frames, stamps, mac):
+    """Mot 0 des balises et t3 des réponses de synchronisation : compteur du maître au départ de la
+    trame (écrit par eth_txq au début du préambule, relevé par le banc au délimiteur, 0,64 µs après)."""
+    errors, res = [], {'balise': [], 'op 3': []}
+    for f, mt in zip(frames, stamps):
+        if f[6:12] != mac:
+            continue
+        if f[12:16] == TAG and f[16:18] == SG and f[18 + 10] == 0x01 and f[18 + 6] == 9:
+            res['balise'].append((struct.unpack_from('<I', f, 40)[0], mt))
+        elif f[12:14] == SG and f[14 + 10] == 0x03 and f[14 + 6] == 9:
+            res['op 3'].append((struct.unpack_from('<I', f, 56)[0], mt))
+            if f[14 + 14:14 + 22] != struct.pack('<Q', 0x100 + len(res['op 3']) - 1):
+                errors.append('op 3 : témoin de la demande non renvoyé')
+    for k, v in res.items():
+        ok = bool(v) and all((mt - w) & 0xffffffff <= 1 for w, mt in v)
+        print('  %-14s %-62s %s' % ('bascule', 'horodatage au départ : %s (%d trames)' % (k, len(v)),
+                                    'conforme' if ok else 'FAUX %s' % [('%08x' % w, '%08x' % m) for w, m in v][:4]))
+        if not ok:
+            errors.append('horodatage au départ : ' + k)
+    return errors
 
 
 def check_switch(got, mac):
@@ -201,10 +227,13 @@ def check(d, sc, bench):
     fl, mac = frames(sc)
     got = []
     lines = open(os.path.join(d, 'tx.txt')).read().split()
+    stamps = [int(x, 16) for x in open(os.path.join(d, 'txst.txt')).read().split()]
     if sc == 'bascule' and lines:        # l'audio ne s'arrête pas : la dernière trame est coupée par la fin
         last = bytes.fromhex(lines[-1])
         if len(last) < 8 or zlib.crc32(last[:-4]) != struct.unpack('<I', last[-4:])[0]:
             lines.pop()
+    if sc == 'bascule':
+        errors += check_stamps([bytes.fromhex(l) for l in lines], stamps, mac)
     for line in lines:
         fr = bytes.fromhex(line)
         if zlib.crc32(fr[:-4]) != struct.unpack('<I', fr[-4:])[0]:

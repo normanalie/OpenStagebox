@@ -15,7 +15,7 @@ module tb_mac;
     reg we = 0, send = 0, pop = 0; reg [8:0] waddr = 0, raddr = 0; reg [31:0] wdata = 0; reg [10:0] slen = 0;
     wire busy, txen, avail; wire [1:0] txd; wire [10:0] len; wire [31:0] rdata, ts;
     wire [15:0] n_sent, n_good, n_bad, n_lost;
-    eth_txq tx (.cclk(cclk), .we(we), .waddr(waddr), .wdata(wdata), .send(send), .len(slen), .busy(busy), .hold(1'b0), .idle(),
+    eth_txq tx (.cclk(cclk), .we(we), .waddr(waddr), .wdata(wdata), .send(send), .len(slen), .stamp(10'd0), .busy(busy), .mt(32'd0), .mtt(1'b0), .hold(1'b0), .idle(),
                 .clk(clk), .en(tgl), .txen(txen), .txd(txd), .n_sent(n_sent));
     wire #13 ldv = txen; wire [1:0] #13 ld = txd;
     eth_rxq #(.LG(2), .LW(`RXLW)) rx (.clk(clk), .en(tgl), .dv(ldv), .d(ld), .mac(48'h060504030201),

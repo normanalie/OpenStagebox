@@ -89,11 +89,12 @@ static uint8_t *eth(const sg_t *s, const uint8_t *dst, int vlan)
     return p + 2;
 }
 
-static void emit(sg_t *s, const uint8_t *end)
+static void emit_at(sg_t *s, const uint8_t *end, const uint8_t *stamp)
 {
     s->n_tx++;
-    sg_send(out, (unsigned)(end - out));
+    sg_send_at(out, (unsigned)(end - out), stamp ? (unsigned)(stamp - out) >> 2 : 0);
 }
+static void emit(sg_t *s, const uint8_t *end) { emit_at(s, end, 0); }
 
 /* En-tête d'une trame dont nous avons l'initiative (§3.4) ; rend l'adresse du corps. */
 static uint8_t *own_hdr(uint8_t *p, unsigned ctx, unsigned svc_minor, unsigned port, unsigned op, unsigned mc)
@@ -892,12 +893,12 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             /* Témoin de la demande renvoyé : le DSPRO esclave numérote ses demandes (rafales de 10)
              * et ne reconnaît une réponse qu'à son numéro ; à 0, il recommençait sans fin. */
             memcpy(b - 8, p + 14, 8);
-            /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
-             * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
-            uint32_t t3 = now_st(s, sg_quiet_now());
+            /* départ : écrit par le matériel au début de l'émission (sg_send_at) ; la valeur
+             * logicielle ne sert qu'au banc hôte */
+            uint32_t t3 = now_st(s, sg_now());
             if (s32(t3 - t2) < 1) t3 = t2 + 1;
             put32(b + 4, t1); put32(b + 12, t2); put32(b + 20, t3);
-            emit(s, b + 28);
+            emit_at(s, b + 28, b + 20);
         }
         return;
     }
@@ -963,11 +964,12 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
             if (s->has_pending) { put32(b + 32, s->pending_token); put32(b + 36, s->activation_at); }
             else put32(b + 36, 1);
             put32(b + 40, s->trans_state); put32(b + 44, s->trans_value);
-            /* Mot 0 lu au départ, hors du passage des paquets audio, comme le DSPRO (ses mots 0
-             * avancent d'exactement 4 800) : lu en début de boucle, il retardait de plusieurs
-             * échantillons, variables, et un esclave DSPRO se recale dès 8 échantillons d'écart. */
-            put32(b, now_st(s, sg_quiet_now()));
-            emit(s, b + 48);
+            /* Mot 0 écrit par le matériel au départ de la trame, comme le DSPRO (ses mots 0 avancent
+             * d'exactement 4 800) : lu en début de boucle, il retardait de plusieurs échantillons,
+             * variables (copie, attente derrière l'audio), et un esclave DSPRO se recale dès 8
+             * échantillons d'écart. La valeur logicielle ne sert qu'au banc hôte. */
+            put32(b, now_st(s, st));
+            emit_at(s, b + 48, b);
         }
         return;
     }

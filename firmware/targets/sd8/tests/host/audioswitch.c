@@ -28,13 +28,13 @@ void con_putc(char c) { if (show_console) fputc(c, stderr); }
 void sg_set_rate(uint32_t rate) { (void)rate; }
 void sg_clock_trim(int32_t trim) { (void)trim; }
 uint32_t sg_now(void) { return now++; }
-uint32_t sg_quiet_now(void) { return sg_now(); }
 uint32_t audio_ms(void) { return now++ / 48; }
 void audio_hw(unsigned n, uint32_t v) { printf("W %u %u %08x\n", now, n, v); }
 uint32_t sg_meter(unsigned ch) { (void)ch; return 0; }
 void sg_preamp_changed(void) { }
 void sg_dna(uint8_t out[8]) { memset(out, 0, 8); }
 unsigned sg_board_ok(void) { return 1; }
+void sg_send_at(const uint8_t *f, unsigned l, unsigned w) { (void)w; sg_send(f, l); }   /* horodatage : matériel */
 void sg_send(const uint8_t *f, unsigned len)
 {
     putchar('F'); putchar(' ');

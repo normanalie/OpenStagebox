@@ -46,7 +46,6 @@ static void mcu_pause(void) { R_MCU_RUN = 0; run_at = R_MS + 300; if (!run_at) r
 void audio_hw(unsigned n, uint32_t v) { AUD(n) = v; }
 uint32_t audio_ms(void) { return R_MS; }
 uint32_t sg_now(void) { return R_ST; }
-uint32_t sg_quiet_now(void) { return audio_quiet_now() + 1; }   /* + 1 : copie de la trame à 16 MHz */
 uint32_t sg_meter(unsigned ch) { return AUD(16 + ch) & 0xffffff; }
 static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
 void sg_preamp_changed(void) { pre_dirty = 1; }
@@ -96,13 +95,15 @@ static void watch_pll(void)
     hz = h;
 }
 
-void sg_send(const uint8_t *f, unsigned len)
+void sg_send_at(const uint8_t *f, unsigned len, unsigned word)
 {
     while (R_TX & 1) ;                                   /* une trame à la fois ; l'émetteur complète à 60 octets */
     for (unsigned i = 0; i < len; i += 4)
         TX_FRAME[i >> 2] = f[i] | f[i + 1] << 8 | f[i + 2] << 16 | (uint32_t)f[i + 3] << 24;
-    R_TX = len;
+    R_TX = len | (word ? 1u << 31 | word << 16 : 0);     /* bit 31 : horodatage du mot `word` au départ */
 }
+
+void sg_send(const uint8_t *f, unsigned len) { sg_send_at(f, len, 0); }
 
 static int network(void) { return mode == MODE_SD8 || mode == MODE_IOX; }
 static uint32_t led_next;                                /* prochain calcul des LED (ms) */
