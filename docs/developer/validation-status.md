@@ -56,7 +56,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
-| Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gave before 1.1.1.0. Version 1.1.1.0 changes only the module version (2 bytes of the DLL): **Pending** in LV1 |
+| Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gave before 1.1.1.0. Version 1.1.1.0 changes only the module version (2 bytes of the DLL): loaded by LV1, installed by Manager build `7f0ddc34`, 2026-12-18 |
 | Gain, 48 V and clock from LV1 | **Hardware** | with firmware build 73cb996 too, 2026-12-18 |
 | Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` on Windows 11, with the public build |
 | Panel drawing and touch logic | **Software** | `render_panel.exe`; no real touch screen |

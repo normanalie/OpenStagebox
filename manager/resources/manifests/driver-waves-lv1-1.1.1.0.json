@@ -31,7 +31,7 @@
     "1.1.1"
   ],
   "redistribution": "OpenStagebox module. Its panel and icon use the Behringer SD8 front panel picture. Contains no Waves file.",
-  "validation": "Version 1.1.1.0 differs from 1.0.1.1 only by its module version: 2 bytes of the DLL and IOM_VERSION. 1.0.1.1 was loaded by LV1 16.5.267.371 on Windows 11 (attachment, gain, 48 V, clock at 44.1 and 48 kHz, sharing between two LV1 systems with firmware build 73cb996). 1.1.1.0 has not been loaded by LV1 yet.",
+  "validation": "Version 1.1.1.0 differs from 1.0.1.1 only by its module version: 2 bytes of the DLL and IOM_VERSION. 1.0.1.1 was loaded by LV1 16.5.267.371 on Windows 11 (attachment, gain, 48 V, clock at 44.1 and 48 kHz, sharing between two LV1 systems with firmware build 73cb996). 1.1.1.0, installed by Manager build 7f0ddc34, was loaded by LV1 16.5.267.371 on Windows 11 on 2026-12-18: device shown and panel opened.",
   "limitations": [
     "Windows x64 only.",
     "At 88.2 and 96 kHz, LV1 is not told that the SD8 has no audio."

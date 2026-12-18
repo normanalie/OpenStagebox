@@ -71,7 +71,7 @@ SD8 from LV1: the package contains only a blank image, and the firmware refuses 
 | Item | Status |
 |---|---|
 | Module 1.0.1.1 loaded by LV1: attachment, gain, 48 V, clock | **Verified** |
-| Module 1.1.1.0 (only the version differs) loaded by LV1 | not tried |
+| Module 1.1.1.0 (only the version differs) loaded by LV1 | **Verified**, 2026-12-18 |
 | Public build, with the Behringer front panel picture | 1.0.1.1: **same SHA-256** as the module loaded by LV1; 1.1.1.0: 2 bytes differ, the module version |
 | Meters in the panel, with a real SD8 | not recorded |
 | Touch on a real touch screen | not tried; the contact logic is tested without a screen |
