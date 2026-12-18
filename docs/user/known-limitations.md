@@ -53,8 +53,8 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 
 ## Installation
 
-- **The Manager has never programmed a real SD8.** The same method worked with the development tools, from macOS. USB
-  programming from Windows has never been tried.
+- **The Manager has programmed one real SD8 only**, from Windows 11, both ways (OpenStagebox and the official firmware).
+  A cable unplugged during programming has not been tried on hardware.
 - The firmware in the stagebox cannot be read, backed up or verified over USB. Keep the official Behringer file.
 - The Manager knows the installed version only if it wrote it from this computer.
 - The releases are not signed. Windows and macOS may show a warning.

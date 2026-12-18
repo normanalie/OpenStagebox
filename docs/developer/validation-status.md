@@ -1,9 +1,10 @@
 # Validation status
 
-State on 2026-12-15. Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0.
+State on 2026-12-18. Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0.
 
-**In short: the firmware and the driver have worked together on one SD8 with one LV1 version. The Manager has never
-programmed a real SD8. This is not a validated release.**
+**In short: the firmware and the driver have worked together on one SD8 with one LV1 version. The Manager has
+programmed one real SD8 from Windows, both ways, and installed and removed the driver. This is not a validated
+release.**
 
 | Mark | Meaning |
 |---|---|
@@ -73,7 +74,10 @@ system. See [firmware build and test](firmware-build-and-test.md).
 | Packaged macOS application | **Software** | self-test, macOS 15.5, Apple silicon |
 | Detection of a real LV1, refusal while it runs | **Software** | read-only |
 | Driver installation, repair and removal | **Software** | in a substitute folder, not in the live LV1 folder |
-| **Any real SD8** | **Pending** | |
+| Install OpenStagebox firmware on a real SD8, from Windows 11 | **Hardware** | one SD8, Manager build `e346396d`, 2026-12-18 |
+| Restore the official 3.1 firmware on a real SD8, from Windows 11 | **Hardware** | same unit and build |
+| Install and uninstall the driver in the live LV1 folder | **Hardware** | LV1 16.5.267.371, same build |
+| Unplugged USB, two stageboxes, cancel (checklist A3, A6, A8) | **Pending** | |
 | Clean Windows 10 and 11, display scaling | **Pending** | |
 | Windows signature, macOS notarization | **Pending** | no certificate |
 

@@ -5,8 +5,8 @@ target: the **Behringer SD8**, used as a SoundGrid I/O device with Waves eMotion
 
 ![Behringer SD8 front panel, AES50 struck out and tagged SoundGrid](manager/resources/assets/sd8_soundgrid.png)
 
-> **Pre-release.** It works on one SD8, with one LV1 version. The installation application has never programmed a real
-> SD8 yet. Read [known limitations](docs/user/known-limitations.md) and
+> **Pre-release.** It works on one SD8, with one LV1 version. The installation application has programmed one real SD8,
+> from Windows. Read [known limitations](docs/user/known-limitations.md) and
 > [validation status](docs/developer/validation-status.md) before you try it. Do not use it at a show.
 
 OpenStagebox is independent. It is not affiliated with or supported by Behringer, Music Tribe, Waves Audio or

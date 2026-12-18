@@ -15,8 +15,8 @@ Release: ______  SHA-256: ______  Windows: ______  LV1: ______  SD8 serial: ____
 | A1 | SD8 on, **without** USB, then plug USB | not shown | |
 | A2 | SD8 switched on with USB | "SD8, revision A", controller 03.00 | |
 | A3 | Install firmware, check page, then Cancel | "Nothing was modified", SD8 still starts | |
-| A4 | Restore original firmware with the official 3.1 file | all blocks acknowledged; starts as a normal SD8 | |
-| A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | |
+| A4 | Restore original firmware with the official 3.1 file | all blocks acknowledged; starts as a normal SD8 | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
+| A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | A6 | Unplug USB half-way through an installation | error, then recovery instructions | |
 | A7 | Power on again with USB and repeat A5 | starts normally | |
 | A8 | Two stageboxes in update mode | refused until one is selected | |
@@ -29,10 +29,10 @@ and A5 have passed.
 | # | Action | Expected | Result |
 |---|---|---|---|
 | B1 | Install the driver while LV1 is open | refused, nothing modified | |
-| B2 | Close LV1, install | 9 files verified | |
+| B2 | Close LV1, install | 9 files verified | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B3 | Start LV1, selector A1-8 | "Music Tribe > SD8", no "Incompatible devices" | |
 | B4 | Driver from the Manager: SHA-256 of the DLL noted (expected `3d44bf08…`), loaded by LV1, panel opened | device online; picture, tag, gain rings, 48 V buttons and meters aligned and working | |
-| B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | |
+| B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B6 | Complete installation from a factory SD8 | both components installed | |
 
 ## C. Audio system (through LV1)
