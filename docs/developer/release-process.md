@@ -5,7 +5,9 @@ python3 scripts/release.py --firmware /path/to/openstagebox-sd8-1.1.1.bit
 ```
 
 or `OPENSTAGEBOX_ARTIFACTS=<folder of released files> make release`. Result: `build/release/files/`, with the Manager
-of the current platform, `release-manifest.json`, notices and `SHA256SUMS`. Run it on Windows and on macOS for both.
+of the current platform, the firmware `.bit` (used alone by `tools/flashing/sd8_flash.py`, on Linux for example),
+`release-manifest.json`, notices and `SHA256SUMS`. Run it on Windows and on macOS for both, and attach all the files
+to the release.
 
 The script stops if a file is missing, differs from its manifest, is not on the allowlist, or if a test fails. It
 publishes nothing.

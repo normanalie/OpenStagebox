@@ -1,23 +1,38 @@
 # OpenStagebox
 
-Alternative firmware and software that turn existing digital stageboxes into devices for other audio networks. First
-target: the **Behringer SD8**, used as a SoundGrid I/O device with Waves eMotion LV1.
+Alternative firmware that lets a Behringer SD8 stagebox (and maybe soon others...) join a Waves SoundGrid network while
+keeping control of its preamps.
 
 ![Behringer SD8 front panel, AES50 struck out and tagged SoundGrid](manager/resources/assets/sd8_soundgrid.png)
 
-> **Pre-release.** It works on one SD8, with one LV1 version. The installation application has programmed one real SD8,
-> from Windows. Read [known limitations](docs/user/known-limitations.md) and
-> [validation status](docs/developer/validation-status.md) before you try it. Do not use it at a show.
+> [!WARNING]
+> This is a **pre-release**, not ready at all for live use. I developed it in my spare time and tested it on a single
+> SD8, with my own LV1 setups, on my own network. Read the [known limitations](docs/user/known-limitations.md) and the
+> [validation status](docs/developer/validation-status.md) to know exactly what you are dealing with.
 
-OpenStagebox is independent. It is not affiliated with or supported by Behringer, Music Tribe, Waves Audio or
-DiGiGrid. See the [disclaimer](DISCLAIMER.md).
+> [!CAUTION]
+> I would not use it at a show myself in its current state.
+
+OpenStagebox is an independent project. Its sources are public and outside contributions are welcome. It is in no way
+affiliated with Behringer, Music Tribe or Waves. All the work presented here comes from reverse engineering of the
+hardware and of public resources. See the [disclaimer](DISCLAIMER.md).
+
+Thanks to shaneyake for their reverse engineering work on the SoundGrid network,
+[WavesProtocol](https://github.com/shaneyake/WavesProtocol), which this repository is built on, and to djludovice for
+[fake_d-C-](https://github.com/djludovice/fake_d-C-), a C++ implementation of the same protocol.
 
 ## What it does on the SD8
 
-- 8 preamp inputs and 8 outputs on the network, at 44.1 and 48 kHz
-- gain and 48 V controlled from LV1, through a dedicated LV1 driver with meters
+- 8 inputs and 8 outputs on the SoundGrid network
+- 44.1 or 48 kHz
+- gain and 48 V control
+- identified on the SoundGrid network as an SD8, once the matching LV1 driver is installed
+- identified on the SoundGrid network as a DiGiGrid IOX when the OUT switch is set to A17-24, to use it with an LV1
+  without any driver
 - clock master or slave
-- reversible: the official Behringer firmware can be written back over USB
+- up to 2×2 streams, to use it with two SoundGrid environments at the same time (two LV1, or one LV1 and one DAW, for
+  example)
+- reversible: the official firmware can be written back from Behringer's update file
 
 Only hardware **revision A** (Xilinx FPGA) is supported: [supported devices](docs/user/supported-devices.md).
 
@@ -52,9 +67,12 @@ make firmware DEVICE=sd8         # needs a computer with ISE 14.7
 make manager
 ```
 
-Compiled files are not stored in the repository. Releases carry them, with their SHA-256.
+Compiled files are not stored in the repository. [Releases](https://github.com/normanalie/OpenStagebox/releases)
+carry them, with their SHA-256: the Manager for Windows and macOS, and the firmware `.bit` alone.
 
 ## Licence
 
-**No licence has been chosen yet.** Until then, no permission to use, copy or modify is granted beyond what the law
-allows. See [LICENSES](LICENSES/README.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+OpenStagebox is released under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may use, share and modify it
+free of charge, as long as you keep the notice that credits this repository
+(<https://github.com/normanalie/OpenStagebox>). Any commercial use or distribution is not allowed. Third-party parts
+keep their own licence: see [LICENSES](LICENSES/README.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

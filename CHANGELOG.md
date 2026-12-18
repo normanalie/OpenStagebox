@@ -2,8 +2,14 @@
 
 Versions of the three components are independent. Dates are build dates.
 
-## Unreleased: first public structure
+## 2026-12-18: first public structure
 
+- Licence: PolyForm Noncommercial 1.0.0 for the whole project. WavesProtocol keeps its MIT licence.
+- README rewritten: what the SD8 does with OpenStagebox, pre-release warnings, thanks to WavesProtocol and fake_d-C-.
+- Installation guide: step by step with the Manager and its screenshots for Windows and macOS, Linux with
+  `sd8_flash.py`, how to send logs in an issue.
+- Known limitations and validation status brought up to date with the hardware tests of build 73cb996.
+- Releases carry the firmware `.bit` alone too, for `sd8_flash.py`. Security problems are reported in public issues.
 - Firmware 1.1.1, build 73cb996: clock master hand-over, configuration switch without audio gap, requests accepted
   from a controller that did not claim the SD8, beacons stamped by the gateware. Still announces 1.1.1 to LV1.
   Embedded in the Manager in place of the build of 2026-12-14.
@@ -14,6 +20,7 @@ Versions of the three components are independent. Dates are build dates.
 - Manager 0.9.0: embeds that driver. A driver installed from an earlier package is reported as a different build and
   is saved before it is replaced.
 - `tools/flashing/sd8_flash.py`: new command line over the Manager's USB code. Never used on a real SD8 in this form.
+- Manager 0.9.0: has programmed a real SD8 from Windows 11, both ways, and installed and removed the driver in LV1.
 - One repository with common `make` commands, a release script and publication checks.
 
 ## 2026-12-14
@@ -27,3 +34,5 @@ Versions of the three components are independent. Dates are build dates.
 ## Known open points
 
 - At 88.2 and 96 kHz LV1 gives no warning. A driver change exists and has not been tried in LV1, so it is not included.
+- When a patch needs more streams than the SD8 accepts (two each way), LV1 does not create the extra link and gives no
+  warning: the audio of that link does not arrive.

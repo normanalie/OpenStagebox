@@ -8,7 +8,7 @@
 | Behringer SD8, revision B (Lattice FPGA) | **not supported**: no OpenStagebox firmware exists for it |
 | Behringer SD16, S16, S32, Midas DL8, DL16, DL32 | not supported; none has been tried |
 
-You do not need to open the stagebox to find its revision. Connect it in [USB update mode](installation.md#connect-the-sd8):
+You do not need to open the stagebox to find its revision. Connect it in [USB update mode](installation.md#1-connect-the-sd8):
 OpenStagebox Manager shows the revision and refuses anything it does not support.
 
 The project has been developed on **one** SD8. A second unit has not been tried.

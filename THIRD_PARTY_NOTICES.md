@@ -9,5 +9,6 @@ Tools that you install yourself and that are not distributed here: Xilinx ISE 14
 OpenOCD.
 
 The Behringer SD8 front panel picture (`drivers/waves-lv1/assets/sd8_face.png`, `sd8_icon.png`, and the tagged version
-`manager/resources/assets/sd8_soundgrid.png`) belongs to its owner, Music Tribe. Every other picture of this repository
+`manager/resources/assets/sd8_soundgrid.png`, also visible in the Manager screenshots of `docs/user/images/manager/`)
+belongs to its owner, Music Tribe. Every other picture of this repository
 is original.

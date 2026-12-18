@@ -2,8 +2,8 @@
 
 ## Report a problem
 
-Do not open a public issue for a vulnerability, or for private or manufacturer data found in this repository. Use the
-private vulnerability reporting of the hosting platform, once the owner has enabled it.
+Open a public [issue on GitHub](https://github.com/normanalie/OpenStagebox/issues/new), for a vulnerability as for
+any other problem, and for private or manufacturer data found in this repository. There is no private channel.
 
 ## What to know
 

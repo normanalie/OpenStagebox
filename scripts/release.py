@@ -100,7 +100,8 @@ def main() -> None:
     print("\n== 10 release files")
     dist = MANAGER / "dist"
     app = dist / ("OpenStagebox-Manager.exe" if WINDOWS else "OpenStagebox-Manager-macos.zip")
-    files = {app.name: app, "THIRD_PARTY_NOTICES.md": MANAGER / "THIRD_PARTY_NOTICES.md"}
+    # The firmware is published on its own too, for the command-line tool (Linux, development).
+    files = {app.name: app, Path(fw.path).name: bit, "THIRD_PARTY_NOTICES.md": MANAGER / "THIRD_PARTY_NOTICES.md"}
     manifest = json.loads((dist / "release-manifest.json").read_text("utf-8"))
     manifest["firmware_tests"] = "skipped on this computer" if a.skip_firmware_tests else "passed"
     manifest["firmware_rebuilt_identical"] = a.rebuild_firmware

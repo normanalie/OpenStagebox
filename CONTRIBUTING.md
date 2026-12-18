@@ -1,7 +1,8 @@
 # Contributing
 
-The project has no licence yet (see [LICENSES](LICENSES/README.md)). Code contributions cannot be merged until the
-owner has chosen one. Issues, test reports and documentation remarks are welcome.
+The project is released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (see [LICENSES](LICENSES/README.md)).
+By sending a contribution, you agree that it is released under the same licence. Issues, test reports and
+documentation remarks are welcome.
 
 ## Most useful now
 
