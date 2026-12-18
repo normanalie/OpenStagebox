@@ -174,7 +174,11 @@ next configuration. That master does publish words 8 and 9.
 The stagebox can be the clock master of the network or follow the elected master. LV1 decides.
 
 - **Master.** The 16 MHz oscillator of the stagebox is the reference. The firmware sends a beacon 10 times per second
-  and answers the time requests of the other devices.
+  and answers the time requests of the other devices. The gateware writes the time into these frames as they leave:
+  word 0 of the beacon and t3 of the time reply get the master sample counter at the start of the preamble, by the
+  same path that dates audio packets. The reply also echoes the cookie of the request.
+  Written by the firmware, the beacon time was up to 13 samples late, beyond the 8-sample gap at which a commercial
+  slave restarts its synchronisation (**Simulated**: full-system bench, within 1 sample with the gateware).
 - **Slave.** Each beacon carries the sample counter of the master. The firmware keeps the largest of the last eight
   measured offsets, because network delay only ever lowers them, and corrects its own rate with a
   proportional-integral loop. Ten precise exchanges lock the time base, then one per second keeps it.
@@ -222,7 +226,7 @@ Results:
 |---|---|
 | Master at 44.1 and 48 kHz | **Verified** with LV1 |
 | Slave of one commercial SoundGrid device at 44.1 and 48 kHz | **Verified**: locked, audio both ways. One first attempt at 44.1 kHz was green but silent and could not be reproduced |
-| Master moved from the SD8 to a commercial SoundGrid device and back | **Pending**: failed before issue 9 (no master left); the fix is tested on the host only |
+| Master moved from the SD8 to a commercial SoundGrid device and back | **Verified** at 48 kHz with LV1 16.5, 2026-12-18: three moves to the SD8 and two back; the commercial slave stays locked, one synchronisation burst per move, audio both ways. 44.1 kHz not tried |
 | Slave of a computer acting as master | Simulation only. With about 1 ms of network jitter the recovered clock is not usable |
 | Jitter of the recovered clock, lock over several hours | **Unknown**, not measured |
 
