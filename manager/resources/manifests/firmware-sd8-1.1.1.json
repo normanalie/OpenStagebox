@@ -12,7 +12,7 @@
   "sha256": "544d1b02b1b34dca3624b7d6b54658ceae19ae9950d112960b583a93f72da51a",
   "minimum_manager_version": "0.9.0",
   "build": {"name": "main", "commit": "73cb996", "date": "2026-12-17"},
-  "compatible_drivers": ["1.0.1.1"],
+  "compatible_drivers": ["1.1.1.0"],
   "redistribution": "OpenStagebox gateware and firmware. Contains no manufacturer content.",
   "validation": "Test build of commit 73cb996, written and started on a revision A SD8 (290 pages) and used for the hardware tests of 2026-12-18 with LV1 16.5.267.371: clock master moved to the SD8 and back at 48 kHz, server buffer changes while audio plays at 44.1 and 48 kHz, as clock master and slave. Programmed from Windows 11 by Manager build 9a66e588 on 2026-12-18. Announces 1.1.1 to LV1, like the earlier 1.1.1 build id2 (5918c66), which the Manager programmed from Windows.",
   "limitations": [

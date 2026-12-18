@@ -22,7 +22,7 @@ import struct
 import zlib
 
 VENDEUR, APPAREIL = 11, 216
-VERSION_MODULE = "1.0.1.1"          # = VERSION_MODULE de devices/sd8/driver.c
+VERSION_MODULE = "1.1.1.0"          # = VERSION_MODULE de devices/sd8/driver.c
 VERSION_FIRMWARE = "1.1.1"          # = version annoncée par le firmware IDENTITY_SD8
 TUNNEL = 1                          # = TUNNEL_VERSION de devices/sd8/driver.c
 # Versions des services annoncées par le firmware (fw/sg.c).
