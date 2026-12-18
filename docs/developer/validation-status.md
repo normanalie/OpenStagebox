@@ -74,7 +74,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 | Packaged macOS application | **Software** | self-test, macOS 15.5, Apple silicon |
 | Detection of a real LV1, refusal while it runs | **Software** | read-only |
 | Driver installation, repair and removal | **Software** | in a substitute folder, not in the live LV1 folder |
-| Install OpenStagebox firmware on a real SD8, from Windows 11 | **Hardware** | one SD8, Manager build `e346396d`, 2026-12-18 |
+| Install OpenStagebox firmware on a real SD8, from Windows 11 | **Hardware** | one SD8, Manager build `e346396d`, 2026-12-18 with the earlier 1.1.1 build; Manager build `9a66e588` with build 73cb996, 2026-12-18 |
 | Restore the official 3.1 firmware on a real SD8, from Windows 11 | **Hardware** | same unit and build |
 | Install and uninstall the driver in the live LV1 folder | **Hardware** | LV1 16.5.267.371, same build |
 | Unplugged USB, two stageboxes, cancel (checklist A3, A6, A8) | **Pending** | |
@@ -85,7 +85,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
-| FPGA image rebuilt with ISE 14.7 | **Software** | configuration data identical to firmware 1.1.1, the version that runs on the SD8; timing met |
+| FPGA image rebuilt with ISE 14.7 | **Software** | build 73cb996, the one embedded in the Manager; the build of 2026-12-14 was rebuilt with identical configuration data before; timing met |
 | Complete test suite from an independent clone | **Software** | macOS |
 | LV1 module rebuilt twice | **Software** | identical files |
 
