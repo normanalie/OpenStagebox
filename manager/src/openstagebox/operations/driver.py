@@ -153,7 +153,7 @@ class UninstallDriver(_Lv1Operation):
         text = "Driver removed and checked." + (" The original module was restored." if done["restored"] else "")
         return Result(self.id, Outcome.VERIFIED, "LV1 driver removed",
                       [Component(NAME, Outcome.VERIFIED, f"{text} A copy was kept as {done['backup']}.")],
-                      ["Without the driver, set the stagebox selector to A17-24: LV1 then uses it as a DiGiGrid IOX."])
+                      ["Without the driver, set the stagebox selector to A17-24, LV1 then uses it as a DiGiGrid IOX."])
 
 
 class CompleteInstallation(Operation):
@@ -188,7 +188,7 @@ class CompleteInstallation(Operation):
                            "run “Install Waves LV1 I/O driver” only.", *RESTART], device_key=self.firmware.device.key,
                           retry=InstallDriver.id)
         return Result(self.id, fw.outcome, "Written. Check that the stagebox starts", [fw, drv],
-                      [*RESTART, *CHECK_OPENSTAGEBOX, "Start LV1. The stagebox appears as Music Tribe > SD8."],
+                      [*RESTART, *CHECK_OPENSTAGEBOX, "The stagebox appears as Music Tribe > SD8."],
                       device_key=self.firmware.device.key)
 
 

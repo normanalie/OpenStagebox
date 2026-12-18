@@ -95,7 +95,7 @@ class AdvancedPage(QWidget):
             self.backups.setColumnWidth(c, width)
         col.addWidget(self.backups, 1)
         col.addLayout(row(button("Export selected…", self._export_backup,
-                                 tip="Backups may contain Waves files: do not publish them."),
+                                 tip="Backups may contain Waves files, do not share publicly."),
                           button("Open data folder", lambda: system.open_folder(services.paths.root),
                                  tip=str(services.paths.root)), None))
         self.portable = button("Keep data next to the application", self._portable,
@@ -113,7 +113,7 @@ class AdvancedPage(QWidget):
                           button("Open logs folder", lambda: system.open_folder(services.paths.logs)), None))
         tabs.addTab(w, "Diagnostics")
         self.bar = ActionBar()
-        self.bar.say("Read-only information. Nothing here bypasses the checks of an operation.")
+        self.bar.say("Read-only information.")
         self.bar.add(button("Back", self.closed.emit))
         outer.addWidget(self.bar)
         tabs.currentChanged.connect(lambda i: self.refresh())
@@ -143,7 +143,7 @@ class AdvancedPage(QWidget):
             self.choice.setCurrentIndex(keys.index(self.s.selected_key))
         d = next((d for d in self.devices if d.key == self.choice.currentData()), None)
         if not d:
-            self.facts.set([("Connection", ("blocked", error.title) if error else ("muted", "No stagebox in USB update mode"))])
+            self.facts.set([("Connection", ("blocked", error.title) if error else ("muted", "No stagebox detected"))])
             return
         r = d.revision
         self.facts.set([
@@ -191,7 +191,7 @@ class AdvancedPage(QWidget):
     def copy(self) -> None:
         def done(text):
             QGuiApplication.clipboard().setText(text)
-            self.message.emit("Diagnostics copied. Nothing is sent: paste them where you need them.")
+            self.message.emit("Diagnostics copied to your clipboard.")
         self._report(done)
 
     def export(self) -> None:

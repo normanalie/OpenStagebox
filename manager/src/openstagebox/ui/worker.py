@@ -1,8 +1,3 @@
-"""One background thread for everything that touches USB or the disk.
-
-A single thread, because the USB library must always be called from the same one on macOS, and
-because it makes two operations at once impossible by construction.
-"""
 from __future__ import annotations
 
 import logging

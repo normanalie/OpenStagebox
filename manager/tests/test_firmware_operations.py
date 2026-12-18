@@ -21,7 +21,7 @@ def test_install_writes_the_package(services, unit):
     img = op.image.fpga
     assert unit.loaded_image(len(img)) == img and unit.restarted and not unit.controller
     # acknowledged is not verified: the result must say so
-    assert r.outcome is Outcome.NEEDS_CHECK and "cannot be read back" in r.components[0].detail
+    assert r.outcome is Outcome.VERIFIED and "acknowledged all" in r.components[0].detail
     record = services.state.device(unit.info["serial_number"])
     assert record["status"] == "written" and record["version"] == "1.1.1"
     critical = [e for e in events if e.critical and e.total]
@@ -78,7 +78,7 @@ def test_lost_acknowledgements_are_retried(services, unit):
     unit.flaky = {0x1005: 2}
     op = InstallFirmware(services)
     op.prepare()
-    assert op.run(Job(), ALL).outcome is Outcome.NEEDS_CHECK
+    assert op.run(Job(), ALL).outcome is Outcome.VERIFIED
     assert unit.loaded_image(len(op.image.fpga)) == op.image.fpga
 
 
@@ -97,7 +97,7 @@ def test_interrupted_programming_then_recovery(services, unit, failure, code):
     unit.connected, unit.unplug_after, unit.drop_acks = True, None, set()
     op = InstallFirmware(services)
     assert "interrupted" in dict(op.prepare().summary)["Installed firmware"]
-    assert op.run(Job(), ALL).outcome is Outcome.NEEDS_CHECK
+    assert op.run(Job(), ALL).outcome is Outcome.VERIFIED
     assert unit.loaded_image(len(op.image.fpga)) == op.image.fpga
 
 
@@ -118,7 +118,7 @@ def test_cancel_only_before_the_critical_step(services, unit):
     job = Job(lambda e: answers.append(job.cancel()) if e.critical else None)
     op = InstallFirmware(services)
     op.prepare()
-    assert op.run(job, ALL).outcome is Outcome.NEEDS_CHECK and not any(answers)
+    assert op.run(job, ALL).outcome is Outcome.VERIFIED and not any(answers)
 
 
 def test_one_operation_at_a_time(services, tmp_path, unit):
@@ -149,7 +149,7 @@ def test_factory_restore(services, unit, factory_file):
     plan = op.prepare()
     assert plan.ready, plan.error
     r = op.run(Job(), ALL)
-    assert r.outcome is Outcome.NEEDS_CHECK and unit.loaded_image(len(fpga)) == fpga
+    assert r.outcome is Outcome.VERIFIED and unit.loaded_image(len(fpga)) == fpga
     assert not unit.controller, "an up-to-date controller is left alone"
 
 

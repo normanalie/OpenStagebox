@@ -74,17 +74,17 @@ class MainWindow(QMainWindow):
                 a.setShortcut(QKeySequence(keys))
             return a
         file = bar.addMenu("&File")
-        busy = [add(file, "Save diagnostic report…", self.advanced.export, "Ctrl+S"),
+        busy = [add(file, "Save diagnostic report...", self.advanced.export, "Ctrl+S"),
                 add(file, "Open data folder", lambda: system.open_folder(self.s.paths.root))]
         file.addSeparator()
         quit_ = add(file, "Quit", self.close, QKeySequence.Quit)
         quit_.setMenuRole(QAction.QuitRole)
         device = bar.addMenu("&Device")
         busy += [add(device, "Scan again", self.refresh, "F5"),
-                 add(device, "Select stagebox…", self.open_advanced)]
+                 add(device, "Select stagebox...", self.open_advanced)]
         tools = bar.addMenu("&Tools")
-        busy += [add(tools, "Advanced options…", self.open_advanced, "Ctrl+,"),
-                 add(tools, "Diagnostics…", self.open_diagnostics, "Ctrl+D"),
+        busy += [add(tools, "Advanced options...", self.open_advanced, "Ctrl+,"),
+                 add(tools, "Diagnostics...", self.open_diagnostics, "Ctrl+D"),
                  add(tools, "Verify embedded files", self.advanced.verify)]
         help_ = bar.addMenu("&Help")
         busy.append(add(help_, "User guide", self.open_manual, QKeySequence.HelpContents))

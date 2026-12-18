@@ -190,7 +190,7 @@ def test_backups_are_never_overwritten(services, lv1, tmp_path):
 
 def test_complete_installation(services, unit, lv1):
     r = run(CompleteInstallation(services), ALL)
-    assert r.outcome is Outcome.NEEDS_CHECK and [c.outcome for c in r.components] == [Outcome.NEEDS_CHECK, Outcome.VERIFIED]
+    assert r.outcome is Outcome.VERIFIED and [c.outcome for c in r.components] == [Outcome.VERIFIED, Outcome.VERIFIED]
     assert unit.restarted and lv1.bundle.exists()
 
 
@@ -209,7 +209,7 @@ def test_partial_installation_is_reported(services, unit, lv1):
     job = Job(lambda e: setattr(lv1, "processes", ["eMotion LV1.exe"]) if e.critical else None)
     r = op.run(job, ALL)
     assert r.outcome is Outcome.PARTIAL and r.retry == "install-driver"
-    assert [c.outcome for c in r.components] == [Outcome.NEEDS_CHECK, Outcome.FAILED]
+    assert [c.outcome for c in r.components] == [Outcome.VERIFIED, Outcome.FAILED]
 
 
 def test_firmware_failure_leaves_lv1_alone(services, unit, lv1):

@@ -136,9 +136,6 @@ def set_role(w: QWidget, role: str) -> None:
 
 
 class StatusMark(QWidget):
-    """Small indicator. Shape and colour both carry the state; a word always goes with it.
-
-    ok: filled circle · warning: triangle · blocked: square · checking: half ring · pending, neutral: ring."""
 
     def __init__(self, status="pending", size=theme.MARK):
         super().__init__()
@@ -363,8 +360,6 @@ class Confirmation(QWidget):
 
 
 class StageboxPicture(QWidget):
-    """Front panel of the SD8, AES50 struck out and tagged "SoundGrid", as the LV1 panel draws it. Identifies the
-    model at a glance; dimmed while no stagebox is connected."""
 
     WIDTH = 224
 

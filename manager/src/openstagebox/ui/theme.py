@@ -1,8 +1,3 @@
-"""Design tokens and style sheet. One dark theme: the tool is used backstage and at front of house.
-
-Every colour, size and spacing of the interface comes from here. Widgets use the semantic names, never a literal.
-Neutral graphite surfaces, one accent for action, focus and selection; green, amber and red only for real states.
-"""
 import sys
 
 # -- colour ---------------------------------------------------------------------------------------

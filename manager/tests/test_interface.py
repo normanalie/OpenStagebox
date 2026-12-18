@@ -98,14 +98,14 @@ def test_home(gui, usb, unit, lv1):
     assert "Behringer SD8" in gui.text() and "Connected" in gui.text() and home.go.isEnabled()
     assert [w.mark._status for w in home.lines] == ["ok", "ok", "warning"], "no backup is possible: never shown as passed"
     assert [w.state.text() for w in home.lines] == ["Passed", "Passed", "Warning"], "the state is written, not only coloured"
-    assert "No backup possible" in home.lines[2].detail.text() and "SoundGrid" in home.cards["install-firmware"].toolTip()
+    assert "Going back needs the Behringer file" in home.lines[2].detail.text() and "SoundGrid" in home.cards["install-firmware"].toolTip()
     assert home.bar.status.text_full() == "Ready: Install OpenStagebox firmware. 1 warning."
     gui.shot("home")
     gui.select("uninstall-driver")
     assert "is not installed" in gui.text() and not home.go.isEnabled()
     gui.shot("home-uninstall")
     gui.select("restore-factory")
-    assert "in the next step" in home.lines[1].detail.text() and home.lines[1].mark._status == "pending"
+    assert "No file selected" in home.lines[1].detail.text() and home.lines[1].mark._status == "pending"
     assert home.go.isEnabled()
     gui.shot("home-restore")
     gui.select("install-driver")
@@ -149,7 +149,7 @@ def test_documentation_is_embedded(gui):
     assert "Before any firmware change" in gui.w.findChild(QTextBrowser).toPlainText()
     gui.shot("documentation")
     gui.click("Back")
-    gui.w.action("Diagnostics…").trigger()
+    gui.w.action("Diagnostics...").trigger()
     gui.idle()
     assert "SIMULATED session" in gui.w.advanced.log.toPlainText()
 
@@ -259,7 +259,7 @@ def test_advanced(gui, usb, unit, monkeypatch, tmp_path):
     gui.w.refresh()
     gui.idle()
     assert "2 stageboxes connected" in gui.text()
-    gui.w.action("Advanced options…").trigger()
+    gui.w.action("Advanced options...").trigger()
     gui.idle()
     adv = gui.w.advanced
     adv.choice.setCurrentIndex(1)

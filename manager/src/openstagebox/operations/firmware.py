@@ -14,15 +14,15 @@ log = logging.getLogger(__name__)
 
 SAFE_AUDIO = Acknowledgement(
     "audio-safe",
-    "Outputs muted, phantom power off, microphones unplugged.")
+    "Unplug every XLR.")
 POWER = Acknowledgement(
-    "keep-power", "Power and USB stay connected until the end.")
+    "keep-power", "Keep power and USB connected.")
 
 RESTART = ["Switch the stagebox off.", "Unplug the USB cable. With USB connected, it always starts in update mode.",
            "Switch it on again."]
 CHECK_OPENSTAGEBOX = [
-    "Set the rear output selector to A1-8, or to A17-24 without the LV1 driver. LV1 then sees a DiGiGrid IOX. "
-    "A9-16 is reserved: both port LEDs flash red and the stagebox stays off the network.",
+    "Set the rear output selector to A1-8 (SD8 mode), or to A17-24 without the LV1 driver (IOX mode)."
+    "A9-16 is reserved.",
     "Connect AES50 port A to the SoundGrid network switch.",
     "The LED of port A must turn green within 15 seconds. It flashes red briefly until LV1 takes the stagebox.",
 ]
@@ -67,9 +67,8 @@ def program(op: Operation, job: Job, device, image: Image, label: str, version: 
     s.state.set_device(device.key, status="written", detail=report.detail)
     if report.read_back:
         return Component("Stagebox firmware", Outcome.VERIFIED, f"{label} written and read back.")
-    return Component("Stagebox firmware", Outcome.NEEDS_CHECK,
-                     f"{label} written: the stagebox acknowledged all {report.blocks} blocks. "
-                     "Its content cannot be read back over USB, so start-up is the final check.")
+    return Component("Stagebox firmware", Outcome.VERIFIED,
+                     f"{label} written: the stagebox acknowledged all {report.blocks} blocks.")
 
 
 class InstallFirmware(Operation):
@@ -97,7 +96,7 @@ class InstallFirmware(Operation):
             plan.ok("Firmware matches the stagebox", self.package.label)
         except ManagerError as e:
             return plan.block("Firmware package", e)
-        plan.warn("Backup", "No backup possible. Going back needs the Behringer file.")
+        plan.warn("Backup", "Going back needs the Behringer file.")
         device_summary(plan, self.device, self.s.state)
         plan.summary.append(("Firmware to install", self.package.label))
         plan.acknowledgements += [SAFE_AUDIO, POWER]

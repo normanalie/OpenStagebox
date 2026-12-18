@@ -246,14 +246,14 @@ class OperationPage(QWidget):
 
     def _file_block(self) -> QWidget:
         box, col = section("Official Behringer file, version 3.1", spacing=theme.S2)
-        col.addWidget(label("OpenStagebox Manager does not include Behringer firmware. Download “SD8/SD16 Firmware 3.1” "
-                            "from the Behringer website, then select the .zip or the .exe here.", "secondary"))
+        col.addWidget(label("This software does not include Behringer firmware. Download “SD8/SD16 Firmware ” "
+                            "from the official website, then select the .zip or the here.", "secondary"))
         name = mono(self.file.name) if self.file else label("No file selected", "muted")
         col.addLayout(row(button("Select file…", self._choose_file), name, None))
         return box
 
     def _choose_file(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "Official Behringer SD8/SD16 update", "", "Behringer update (*.zip *.exe)")
+        f, _ = QFileDialog.getOpenFileName(self, "Behringer SD8/SD16 update", "", "Behringer update (*.zip *.exe)")
         if f:
             self.file = Path(f)
             self.check()
@@ -386,8 +386,8 @@ class OperationPage(QWidget):
     def _led_block(self) -> QWidget:
         box, col = section("Port LEDs", spacing=theme.S2)
         for pattern, text, more in (
-                ("green", "Port A: running", "Green with a short red flash: the firmware runs and waits for LV1. "
-                                             "Steady green: LV1 uses the stagebox."),
+                ("green", "Port A: running", "Green with a short red flash: the firmware runs and waits for a SoundGrid network. "
+                                             "Steady green: SoundGrid connected."),
                 ("no-link", "Port A: no network", "The firmware runs, but nothing is connected to port A."),
                 ("reserved", "Both ports: wrong selector position",
                  "The output selector is on A9-16. Change it, then switch the stagebox off and on.")):
@@ -425,7 +425,7 @@ class OperationPage(QWidget):
                  if self.op_id != "restore-factory" else "Factory firmware confirmed")
         col.addLayout(headline("blocked" if not ok else "warning" if partial else "ok", title))
         col.addWidget(label(
-            "Test every input, output, the gains and the clock before using the stagebox on a show." if ok else
+            "THIS FIRMWARE IS NOT READY FOR LIVE USE." if ok else
             "The USB update mode is still available:\n"
             "1. Check that the USB cable was unplugged when you switched the stagebox on. With USB connected, it stays "
             "in update mode with its LEDs off.\n"

@@ -16,7 +16,7 @@ from .widgets import (ActionBar, Facts, StageboxPicture, StatusRow, button, cont
 
 HOW_TO_CONNECT = ("1. Switch the stagebox off.\n2. Connect its USB port to this computer.\n"
                   "3. Switch it on with the cable connected.")
-HOW_MORE = "A stagebox that was already on when the cable was connected is not visible: it must start in USB update mode."
+HOW_MORE = "A stagebox that was already on when the cable was connected is not visible."
 # id, group, explanation (tooltip), label of the action button
 OPTIONS = (("install-firmware", "Stagebox firmware", "Turn the SD8 into a SoundGrid stagebox.", "Install firmware"),
            ("restore-factory", "Stagebox firmware", "Return the stagebox to its factory software.", "Restore firmware"),
@@ -35,7 +35,7 @@ LINES = {
     "uninstall-driver": (LV1, CLOSED, ("OpenStagebox driver and backup", ("OpenStagebox driver", "Original module"))),
 }
 FILE = "Factory firmware file"          # selected on the next page: not an obstacle here
-FIXES = {"LV1_NOT_FOUND": "Locate LV1…", "MULTIPLE_DEVICES": "Select the stagebox…", "NO_PERMISSION": "Restart as administrator"}
+FIXES = {"LV1_NOT_FOUND": "Locate LV1…", "MULTIPLE_DEVICES": "Select the stagebox...", "NO_PERMISSION": "Restart as administrator"}
 DEVICE_KEYS = ("Connection", "Hardware", "Firmware", "Controller", "USB")
 
 
@@ -59,7 +59,7 @@ class HomePage(QWidget):
         dev.addWidget(self.picture, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(theme.S1)
-        self.dev_title = label("Looking for a stagebox…", "title", wrap=False)
+        self.dev_title = label("Looking for a stagebox...", "title", wrap=False)
         self.dev_facts = Facts(key_width=72)
         col.addWidget(self.dev_title)
         col.addWidget(self.dev_facts)
@@ -152,9 +152,7 @@ class HomePage(QWidget):
             lay.addWidget(label(p.label, "secondary", wrap=False))
             lay.addWidget(label("for LV1 " + ", ".join(p.validated_lv1_versions), "secondary", wrap=False))
         elif op_id == "restore-factory":
-            lay.addWidget(label("Official Behringer update file, selected in the next step", "secondary"))
-        else:
-            lay.addWidget(label("Puts back the LV1 modules saved before installation", "secondary"))
+            lay.addWidget(label("Select the official Behringer/Midas upate file in the next step", "secondary"))
         lay.addStretch(1)
         return w
 
@@ -177,17 +175,17 @@ class HomePage(QWidget):
             record = self.s.state.device(one.key)
             raw = one.raw
             self.dev_facts.set([
-                ("Connection", ("warning", "Connected, not ready: see the preflight checks") if problem else
+                ("Connection", ("warning", "Connected but not ready. Please see the preflight checks") if problem else
                  ("ok", "Connected, USB update mode")),
-                ("Hardware", one.revision.name if one.revision else "Revision not recognised"),
+                ("Hardware", one.revision.name if one.revision else "Revision not supported"),
                 ("Firmware", describe_record(record)),
                 ("Controller", ("mono", one.controller_version or "Unknown")),
                 ("USB", ("mono", f"{raw.vid:04X}:{raw.pid:04X}  {raw.serial or 'no serial'}")),
             ])
         elif devices:
             self.dev_title.setText(f"{len(devices)} stageboxes connected")
-            self.dev_facts.set([("Connection", ("warning", "Several stageboxes: only one is programmed at a time")),
-                                ("Select", "Device > Select stagebox…")])
+            self.dev_facts.set([("Connection", ("warning", "Several stageboxes. Please keep only one connected at a time")),
+                                ("Select", "Device > Select stagebox...")])
         elif error:
             self.dev_title.setText(error.title)
             self.dev_facts.set([("Connection", ("blocked", "USB error")), ("Next", error.next_steps)])
@@ -244,7 +242,7 @@ class HomePage(QWidget):
             bad = next((c for c in found if c.status == "blocked"), None) or \
                 next((c for c in found if c.status == "warning"), None)
             if bad and bad.title == FILE:
-                w.set(group[0], "pending", "You select it in the next step.")
+                w.set(group[0], "pending", "No file selected.")
             elif bad and no_device and bad.title == "Stagebox detected":
                 w.set(group[0], "pending", "Waiting for a stagebox.")
             elif bad and bad.status == "warning":
