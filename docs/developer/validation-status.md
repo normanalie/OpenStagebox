@@ -22,7 +22,7 @@ commercial SoundGrid stagebox.
 |---|---|---|
 | Start-up, 1.1.1 | **Hardware** | converter clock correct, controller chip satisfied |
 | SD8 identity and MAC address from the Device DNA | **Hardware** | address equal to the calculated one |
-| IOX identity | **Hardware** | 1.1.1 is seen by LV1; audio, gain and 48 V were checked with earlier builds of this identity |
+| IOX identity | **Hardware** | 1.1.1 is seen by LV1; audio, gain and 48 V were checked with earlier builds of this identity and with build 73cb996 (2026-12-18) |
 | Selector on A9-16 | **Simulated** | |
 | Ethernet, port A | **Hardware** | 100 Mb/s full duplex, no error over 300,000 test frames with a test gateware |
 | Audio to and from LV1 | **Hardware** | |
@@ -57,7 +57,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 | Item | Status | Detail |
 |---|---|---|
 | Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gives |
-| Gain, 48 V and clock from LV1 | **Hardware** | |
+| Gain, 48 V and clock from LV1 | **Hardware** | with firmware build 73cb996 too, 2026-12-18 |
 | Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` on Windows 11, with the public build |
 | Panel drawing and touch logic | **Software** | `render_panel.exe`; no real touch screen |
 | Panel meters with a real SD8 | **Pending** | no record |
