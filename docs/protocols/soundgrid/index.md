@@ -123,12 +123,62 @@ commercial device described by WavesProtocol.
 Received packets are stored before their checksum is verified, so a corrupted packet can be heard. An output that
 receives nothing for 255 samples is muted.
 
+### Configuration switch
+
+A new `stream.set_config` does not stop the configuration in use. The stagebox keeps sending and receiving it until the
+switch date, then sends the new one from that date: the last packet with the old token is dated one packet before the
+switch, the first packet with the new token carries the switch date. The switch date is:
+
+- as clock master, the date that the stagebox returns to `stream.activate_config`;
+- as slave, the date that the master publishes in its beacon. LV1 sends `activate_config` to the master only. While
+  the activated configuration has not started, the master's beacon carries its token in word 8 and its date, on the
+  master's counter, in word 9 (1 when there is no date). The Waves driver and the SGS server switch on these words, and
+  so does the stagebox. A date that has already passed when the beacon arrives, or a beacon whose running token
+  (word 7) is already the new one, makes the stagebox switch at once. Without such a beacon, the old configuration
+  keeps running. Words 10 and 11 hold the mute state of a master handover, not a date.
+
+As clock master, the stagebox publishes words 8 and 9 the same way, and word 5 = 1 in its first two beacons after it
+takes the role, as a commercial SoundGrid device does.
+
+Words 10 and 11 carry the mute state of a master handover (bits of word 10: 1 = muted, 2 = mute at the date in
+word 11, 4 = sound back at the date in word 11). Seen with LV1 16.5 and a commercial SoundGrid device, 2026-12-17: the
+old master publishes (2, date), then (1, 1); its slaves mute at that date and stay muted until a master publishes bit 4.
+The new master publishes (1, 1), then (5, date) with the date of the next `activate_config`, then (0, 1). LV1 sends no
+`activate_config` to a stagebox that becomes master, so the stagebox publishes (5, date) itself as soon as it takes
+the role, with the same lead as an activation (11,264 samples at 48 kHz). An earlier build published (0, 1): the
+commercial device stayed muted and the LV1 server fell to 0 %.
+
+A slave that is not yet locked to its master sends nothing: its sample counter is not the master's, so its packets
+would be dated wrong. Its streams start when it locks.
+
+The switch date is a multiple of 512, so every stream of the old configuration sends its last packet at the same time,
+one sample before the date. The firmware writes the new configuration once those packets have left the wire, and before
+the next packet of either configuration leaves: one packet of the smallest size in use, old or new, after the date.
+Packet sizes are per stream, so a switch can change them (server buffer 80 to 224, or a computer driver at 32 beside a
+server at 16). When that gap is too short for the writes, the firmware cuts the emission first and loses the first
+packet of the new configuration rather than send one with a wrong header. With 8 samples per packet (server buffer 40
+or 56), that is the case as soon as the old configuration has two streams.
+
+Status, firmware build of branch `issue-5-config-switch`: **Simulated** as clock master (complete gateware and firmware,
+2 streams of 16 samples: no gap, first new packet dated exactly at the switch); **Software** as clock master with
+packet sizes of 8, 16 and 32 and as slave on words 8 and 9 (host test of the register writes, control plane against
+the reference); **Pending** on hardware.
+
+History: an earlier build estimated the slave's date at a fixed lead of 10,240 samples after `set_config`, as the
+WavesProtocol reference does. With LV1 16.5 and a commercial SoundGrid device as master (captures of 2026-12-15 and
+2026-12-16), that estimate was off by -1,536 to +2,560 samples. Switching early left the LV1 server in error until the
+next configuration. That master does publish words 8 and 9.
+
 ## Clock
 
 The stagebox can be the clock master of the network or follow the elected master. LV1 decides.
 
 - **Master.** The 16 MHz oscillator of the stagebox is the reference. The firmware sends a beacon 10 times per second
-  and answers the time requests of the other devices.
+  and answers the time requests of the other devices. The gateware writes the time into these frames as they leave:
+  word 0 of the beacon and t3 of the time reply get the master sample counter at the start of the preamble, by the
+  same path that dates audio packets. The reply also echoes the cookie of the request.
+  Written by the firmware, the beacon time was up to 13 samples late, beyond the 8-sample gap at which a commercial
+  slave restarts its synchronisation (**Simulated**: full-system bench, within 1 sample with the gateware).
 - **Slave.** Each beacon carries the sample counter of the master. The firmware keeps the largest of the last eight
   measured offsets, because network delay only ever lowers them, and corrects its own rate with a
   proportional-integral loop. Ten precise exchanges lock the time base, then one per second keeps it.
@@ -176,7 +226,7 @@ Results:
 |---|---|
 | Master at 44.1 and 48 kHz | **Verified** with LV1 |
 | Slave of one commercial SoundGrid device at 44.1 and 48 kHz | **Verified**: locked, audio both ways. One first attempt at 44.1 kHz was green but silent and could not be reproduced |
-| Master moved from the SD8 to a commercial SoundGrid device and back | **Pending**: failed before issue 9 (no master left); the fix is tested on the host only |
+| Master moved from the SD8 to a commercial SoundGrid device and back | **Verified** at 48 kHz with LV1 16.5, 2026-12-18: three moves to the SD8 and two back; the commercial slave stays locked, one synchronisation burst per move, audio both ways. 44.1 kHz not tried |
 | Slave of a computer acting as master | Simulation only. With about 1 ms of network jitter the recovered clock is not usable |
 | Jitter of the recovered clock, lock over several hours | **Unknown**, not measured |
 

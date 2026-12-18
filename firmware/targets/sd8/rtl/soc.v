@@ -18,7 +18,7 @@ module soc #(parameter CLK_HZ = 16000000)(
     output [8:0] rx_addr, input [31:0] rx_data, output reg rx_pop = 0,
     // file d'émission
     output tx_we, output [8:0] tx_addr, output [31:0] tx_data,
-    output reg tx_send = 0, output reg [10:0] tx_len = 0, input tx_busy,
+    output reg tx_send = 0, output reg [10:0] tx_len = 0, output reg [9:0] tx_stamp = 0, input tx_busy,
     // divers
     output reg [47:0] mac = 0, output reg [31:0] st = 0,
     input [1:0] link, input [31:0] counters, input [31:0] mcu_r0e,
@@ -144,7 +144,7 @@ module soc #(parameter CLK_HZ = 16000000)(
         if (wr && sel_reg) case (mem_addr[7:2])
             6'd2: rate <= mem_wdata;
             6'd4: rx_pop <= 1;
-            6'd6: begin tx_send <= 1; tx_len <= mem_wdata[10:0]; end
+            6'd6: begin tx_send <= 1; tx_len <= mem_wdata[10:0]; tx_stamp <= {mem_wdata[31], mem_wdata[24:16]}; end
             6'd7: mac[31:0] <= mem_wdata;
             6'd8: mac[47:32] <= mem_wdata[15:0];
             6'd9: dbg[31:0] <= mem_wdata;

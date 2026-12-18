@@ -32,6 +32,7 @@ void sg_preamp_changed(void) { }
 static unsigned long long dna;
 void sg_dna(uint8_t out[8]) { for (int i = 0; i < 8; i++) out[i] = (uint8_t)(dna >> (8 * i)); }
 unsigned sg_board_ok(void) { return 1; }
+void sg_send_at(const uint8_t *f, unsigned l, unsigned w) { (void)w; sg_send(f, l); }   /* horodatage : matériel */
 void sg_send(const uint8_t *f, unsigned len)
 {
     putchar('F'); putchar(' ');
@@ -61,6 +62,7 @@ int main(int argc, char **argv)
             now_st_host = st;
             sg_handle(&dev, frame, n, st, ms);
         } else if (line[0] == 'T') {
+            now_st_host = st;
             sg_tick(&dev, st, ms);
         } else return 2;
         puts(".");

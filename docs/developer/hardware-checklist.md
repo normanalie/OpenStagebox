@@ -72,4 +72,18 @@ LV1 A takes the SD8 and shares it with LV1 B, as in the LV1 documentation. Audio
 | E5 | Unshare, then try to take the SD8 from B | B cannot take it while A has it | pass, 9850050 (management transferred to B: nobody else can take it unless shared) |
 | E6 | Gear, Share and firmware buttons of the SD8 in B, compared with a commercial SoundGrid device shared the same way | same state for both; note any difference | pass, 9850050: same state |
 
+## F. Change of the LV1 server buffer while audio plays
+
+Full patch: the 8 inputs of the SD8 to the server, server outputs to the SD8, and the 8 inputs device-to-device to the LV1
+PC driver as well. A commercial SoundGrid device is on the network with the same kind of links. Audio as in section C,
+**amplifiers and headphones off**: a stuck master has been seen at about +74 dBFS. Capture on the LV1 PC during the whole
+test, and read the SD8 console after each change.
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| F1 | SD8 clock slave: server buffer 224, 80, 224, three times, while a signal plays | no SD8 channel clipping in LV1; master meter normal; SD8 error counter in LV1 close to the commercial device's at each change | |
+| F2 | Same as F1 with the SD8 clock master | same | |
+| F3 | `python3 tools/diagnostics/sg_switch.py --ref <commercial device MAC> --sd8 <SD8 MAC> <capture files>` | SD8: gap 0 at every change; first new date within one packet of the commercial device's (as slave of a master that does not announce its date, note the difference instead) | |
+| F4 | SD8 console after each change | `bascule <token> +0005` (or a small value), never `+ffff` | |
+
 Copy the results to [validation status](validation-status.md), with the exact build.

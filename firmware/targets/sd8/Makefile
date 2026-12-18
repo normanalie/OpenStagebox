@@ -10,6 +10,7 @@ help:
 	@echo "make test             every test below (host and simulation)"
 	@echo "make test-mac        Ethernet MAC bench"
 	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, SD8)"
+	@echo "make test-audioswitch configuration switch of the audio block: nothing cut before the switch date"
 	@echo "make test-tunnel     SD8 0x53 tunnel against the simulated SD8 of the LV1 driver harness"
 	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
 	@echo "make test-cpu        processor self-test: host signature = simulated signature"
@@ -18,7 +19,7 @@ help:
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-tunnel test-mode test-preamp test-audioprog test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
+test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -30,6 +31,12 @@ test-audioprog:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=4 -DSG_MAX_RX=4 -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
 	$(PYTHON) tests/host/test_audioprog.py $(B)/host/audioprog
+
+# Configuration switch of the audio block (issue 5): every register write with its sample time.
+test-audioswitch:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioswitch tests/host/audioswitch.c fw/audio.c $(HOSTFW)
+	$(PYTHON) tests/host/test_audioswitch.py $(B)/host/audioswitch
 
 test-servo:
 	@mkdir -p $(B)/host
@@ -123,10 +130,10 @@ test-mode:
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna
+TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
-	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6"
+	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"
 	cc -O1 -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_top tests/host/sgtest.c $(HOSTFW) -lm   # same RATES as fw/Makefile
 	@for sc in $(TOP_SCENARIOS); do \
 	  echo "--- scenario $$sc"; \

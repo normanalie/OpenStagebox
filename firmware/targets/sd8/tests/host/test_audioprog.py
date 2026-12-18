@@ -77,6 +77,11 @@ checks = [
 ]
 regs, ntx, nrx = run(exe, b, slave=1)
 checks.append(('esclave : décalage = celui du maître', [v for a, v in regs if a == 1][-1] == 0x12345))
+# Esclave pas encore verrouillé : ses dates ne sont pas celles du maître, rien n'est émis ; la
+# réception est programmée (issue 5 : 0,9 s de paquets mal datés vers le serveur au passage esclave).
+regs, ntx, nrx = run(exe, b, slave=3)
+checks.append(('esclave pas verrouillé : aucun flux émis, réception programmée',
+               (ntx, nrx) == (0, 2) and all(v == 0 for a, v in regs if a in (8, 9, 10, 11))))
 # Maître après avoir été esclave : la base de temps suivie est gardée pour les balises, l'audio
 # doit y être daté aussi (bogue relevé sur carte face à un vrai maître d'horloge, 2026-12-14).
 regs, ntx, nrx = run(exe, b, slave=2)

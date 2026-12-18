@@ -5,7 +5,7 @@
  *    figé au démarrage (fw/mode.c) ; rien n'est émis avant ; adresse MAC tirée du Device DNA ;
  *  - LED des ports A et B : motifs calculés toutes les 50 ms (fw/led.c), écrits dans R_LED ;
  *  - audio : le bloc matériel (rtl/audio/audio.v) est reprogrammé à chaque changement de
- *    configuration en cours, de fréquence ou de rôle d'horloge (sg_audio_program) ;
+ *    configuration en cours, de fréquence ou de rôle d'horloge (fw/audio.c) ;
  *  - préamplis : gains et 48 V reçus du contrôleur sont envoyés au MCU d'origine sous forme de
  *    message auxiliaire de type 1 dans la boîte émulée par la gateware ;
  *  - registres JTAG (tools/diagnostics/sd8_poke.py) : JREG(1) commande un préampli sans contrôleur
@@ -17,6 +17,7 @@
  * Boucle unique, sans interruption : vider la file de réception, donner chaque trame au plan de
  * contrôle, faire son travail périodique, tenir à jour les mots d'état relus par JTAG.
  */
+#include "audio.h"
 #include "hal.h"
 #include "identity.h"
 #include "led.h"
@@ -42,7 +43,8 @@ void sg_clock_trim(int32_t trim) { R_TRIM = (uint32_t)trim; }
 static uint32_t run_at;
 static void mcu_pause(void) { R_MCU_RUN = 0; run_at = R_MS + 300; if (!run_at) run_at = 1; }
 
-void sg_audio_reg(unsigned n, uint32_t v) { AUD(n) = v; }
+void audio_hw(unsigned n, uint32_t v) { AUD(n) = v; }
+uint32_t audio_ms(void) { return R_MS; }
 uint32_t sg_now(void) { return R_ST; }
 uint32_t sg_meter(unsigned ch) { return AUD(16 + ch) & 0xffffff; }
 static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
@@ -82,29 +84,6 @@ static void jtag_preamp(void)
     pre_dirty = 1;
 }
 
-/* Reprogramme le bloc audio quand la configuration en cours, la fréquence, le rôle d'horloge ou
- * le signal de test changent ; suit le décalage du maître sans reprogrammer (seulement s'il
- * s'écarte de plus de 8 échantillons, sinon des échantillons sauteraient à chaque échange). */
-static void audio_follow(const sg_t *s)
-{
-    static uint32_t k_run, k_tok, k_rate, k_role, k_test, off, done;
-    unsigned test = JREG(2) & 0xff;
-    unsigned role = s->is_master | s->has_mref << 1;
-    if (!done || s->running != k_run || s->token != k_tok || s->rate != k_rate || role != k_role || test != k_test) {
-        if (done && role != k_role) mcu_pause();         /* la PLL se recale : sortie coupée le temps qu'elle verrouille */
-        /* tout couper, puis laisser finir le paquet en cours (1 ms) avant de réécrire les tables */
-        AUD(0) = 0; for (unsigned i = 0; i < SG_HW_TX; i++) AUD(8 + i) = 0;
-        for (uint32_t t0 = R_MS; R_MS - t0 < 2; ) ;
-        done = 1; k_run = s->running; k_tok = s->token; k_rate = s->rate; k_role = role; k_test = test;
-        unsigned r = sg_audio_program(s, test);
-        off = sg_audio_offset(s);
-        con_puts("audio : emis "); con_hex(r >> 8, 1); con_puts(" recus "); con_hex(r & 0xff, 1); con_putc('\n');
-        return;
-    }
-    uint32_t o = sg_audio_offset(s);
-    if ((int32_t)(o - off) > 8 || (int32_t)(off - o) > 8) { off = o; AUD(1) = o; }
-}
-
 /* Note sur la console la fréquence restituée par la PLL quand elle change (mesure sur 1 s). */
 static void watch_pll(void)
 {
@@ -116,13 +95,15 @@ static void watch_pll(void)
     hz = h;
 }
 
-void sg_send(const uint8_t *f, unsigned len)
+void sg_send_at(const uint8_t *f, unsigned len, unsigned word)
 {
     while (R_TX & 1) ;                                   /* une trame à la fois ; l'émetteur complète à 60 octets */
     for (unsigned i = 0; i < len; i += 4)
         TX_FRAME[i >> 2] = f[i] | f[i + 1] << 8 | f[i + 2] << 16 | (uint32_t)f[i + 3] << 24;
-    R_TX = len;
+    R_TX = len | (word ? 1u << 31 | word << 16 : 0);     /* bit 31 : horodatage du mot `word` au départ */
 }
+
+void sg_send(const uint8_t *f, unsigned len) { sg_send_at(f, len, 0); }
 
 static int network(void) { return mode == MODE_SD8 || mode == MODE_IOX; }
 static uint32_t led_next;                                /* prochain calcul des LED (ms) */
@@ -164,7 +145,7 @@ static void check_collision(const uint8_t *f, unsigned len, uint32_t ms)
     coll_ms = ms; has_coll = 1;
     if (ms - coll_log_ms >= 1000 || !coll_log_ms) {
         coll_log_ms = ms | 1;
-        con_puts("COLLISION : trame recue avec notre adresse "); con_mac(dev.mac); con_putc('\n');
+        con_puts("COLLISION : notre adresse "); con_mac(dev.mac); con_putc('\n');
     }
 }
 
@@ -181,8 +162,8 @@ static void led_tick(uint32_t ms, uint32_t links)
     adda_n = n;
     if (ok != adda_ok || !adda_said) {
         adda_said = 1; adda_ok = ok;
-        if (!ok) con_puts("convertisseurs : pas d'horloge TDM, LED eteintes (bit 31 de 0x0F)\n");
-        else con_puts("convertisseurs : horloge TDM presente\n");
+        if (!ok) con_puts("convertisseurs : pas d'horloge TDM (0x0F bit 31)\n");
+        else con_puts("convertisseurs : TDM presente\n");
     }
 
     struct led_in in;
@@ -236,7 +217,7 @@ int main(void)
 
     sg_set_rate(48000);                                  /* horloge locale dès le départ, même en erreur */
     pre_dirty = 1;
-    con_puts("sd8-soundgrid V2, attente du selecteur de sorties\n");
+    con_puts("sd8-soundgrid V2, attente du selecteur\n");
 #ifdef IDENTITY_D
     enter_mode(MODE_IOX);
 #endif
@@ -263,11 +244,11 @@ int main(void)
             /* Le mode reste figé jusqu'au prochain démarrage (LV1 ne relit les propriétés qu'à
              * son démarrage) : une ligne sur la console seulement. */
             sel = mode_pos(R_MCU_CTRL);
-            con_puts("selecteur change (position "); con_hex(sel, 1); con_puts(") : pris en compte au prochain demarrage\n");
+            con_puts("selecteur change (position "); con_hex(sel, 1); con_puts(") : au prochain demarrage\n");
         }
         if (network()) {
             sg_tick(&dev, R_ST, ms);
-            audio_follow(&dev);
+            if (audio_follow(&dev, JREG(2) & 0xff)) mcu_pause();
         } else if (mode != MODE_WAIT && ms - err_ms >= 1000) {
             err_ms = ms;
             con_puts(mode_name(mode)); con_putc('\n');

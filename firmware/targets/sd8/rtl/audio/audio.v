@@ -38,7 +38,9 @@ module audio (
     // RMII
     input clk, input rx_en, input rx_dv, input [1:0] rx_d, input [47:0] mac,
     input tx_en, input txq_idle, output reg tx_hold = 0,
-    output reg txen = 0, output reg [1:0] txd = 0);
+    output reg txen = 0, output reg [1:0] txd = 0,
+    // compteur du maître pour d'autres domaines : valeur et bascule à chaque changement (c16)
+    output reg [31:0] mtx = 0, output reg mtt = 0);
 
 
     function [31:0] crc2b(input [31:0] c, input [1:0] b);
@@ -220,6 +222,7 @@ module audio (
     // sortie c lue dans le tampon de gigue, convertie, rendue au tick suivant.
     wire [31:0] mt = st + off;           // compteur du maître
     reg [31:0] mtl = 0;                  // sa valeur pour l'échantillon en cours de traitement
+    always @(posedge c16) if (mtx != mt) begin mtx <= mt; mtt <= ~mtt; end
     reg [3:0] ph = 4'd15;                // 0 à 7 : voie lue ; 15 : repos
     reg [9:0] jra = 0; reg [31:0] jrd = 0;
     always @(posedge c16) jrd <= jb[jra];

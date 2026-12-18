@@ -31,9 +31,10 @@ make -C firmware/targets/sd8 help      # list of targets
 | `test-tunnel` | SD8 driver tunnel against the model used by the LV1 driver tests |
 | `test-mode` | selector, MAC address, LED patterns |
 | `test-preamp`, `test-audioprog`, `test-servo` | gain mapping and messages, audio configuration, clock tracking |
+| `test-audioswitch` | configuration switch: every audio register write with its sample time, nothing cut before the switch |
 | `test-mac`, `test-audio`, `test-adda`, `test-mcu`, `test-dna` | one test bench per gateware block |
 | `test-cpu` | same program on the host and on the simulated processor |
-| `test-top` | complete gateware and firmware against a simulated network and controller |
+| `test-top` | complete gateware and firmware against a simulated network and controller; `bascule`: packets on the wire across two configuration switches |
 | `test-pont-flash` | read-only flash bridge against a flash model |
 
 A passing simulation is not a hardware result. Label it **Simulated** in documents and change descriptions.

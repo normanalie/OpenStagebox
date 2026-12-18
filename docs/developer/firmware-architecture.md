@@ -94,6 +94,7 @@ FPGA image.
 
 - `main.c`: single loop (receive, control plane, periodic work, LEDs, preamplifier messages).
 - `sg.c`, `identity.h`: SoundGrid control plane, audio configuration, driver tunnel, identities; no direct I/O.
+- `audio.c`: when and how the audio block is reprogrammed, including the configuration switch; no direct I/O.
 - `servo.c`: clock tracking, see [Clocking](../hardware/behringer/sd8/clocking.md).
 - `mode.c`, `led.c`: operating mode and MAC address, LED patterns.
 - `hal.h`, `util.c`: register definitions, small library.

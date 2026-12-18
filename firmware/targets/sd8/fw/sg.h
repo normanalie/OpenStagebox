@@ -43,8 +43,6 @@
 
 struct sg_prop { uint32_t id; uint8_t used, len; uint8_t data[SG_PROPLEN]; };
 struct sg_seen { uint8_t used; uint8_t mac[6]; uint32_t t1, ms; };
-struct sg_start { uint8_t used; uint32_t token, at; };
-
 typedef struct sg {
     const struct sg_identity *id;             /* identité présentée (identity.h) */
     uint8_t mac[6];
@@ -67,16 +65,16 @@ typedef struct sg {
     uint8_t bwi, bwn, has_bcorr;
     int32_t bcorr, best_rtt;
     uint32_t sync_t1, sync_next_ms;
-    uint32_t trans_state, trans_value;        /* maître : transition annoncée dans la balise */
+    uint32_t trans_state, trans_value;        /* maître : transition annoncée dans la balise (mots 10, 11) */
+    uint32_t unmute_at;                       /* maître : date locale du son rendu (état 5) */
     uint8_t has_switch; uint32_t switch_at;   /* échéance en compteur local */
-    uint32_t next_beacon_ms;
+    uint32_t next_beacon_ms; uint8_t sticky;  /* maître : balises restantes avec le mot 5 à 1 */
     struct sg_seen seen[4]; uint8_t seen_i;
     /* routage */
     uint32_t token, activated, running;
     uint8_t has_pending; uint32_t pending_token, pending_at;   /* échéance en compteur local */
-    uint32_t activation_token, activation_at;
+    uint32_t activation_at;                   /* date de départ de pending_token, compteur du maître */
     uint8_t has_net; uint32_t net_token;
-    struct sg_start starts[4]; uint8_t starts_i;
     uint16_t cfg_len; uint8_t cfg[SG_MAXCFG];
     /* propriétés */
     struct sg_prop props[SG_NPROPS]; uint8_t props_i;
@@ -93,11 +91,18 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms);
 /* État d'horloge tel que rapporté au contrôleur : 0 sans maître, 2 en synchronisation, 1 verrouillé. */
 int sg_clock_state(const sg_t *s);
 
-/* Programme le bloc audio matériel (rtl/audio/audio.v) d'après le set_config en cours :
- * flux émis et reçus, jeton, décalage du compteur du maître. Coupe tout si aucune configuration
- * ne tourne ou si la fréquence dépasse 50 kHz. `test` : masque des entrées remplacées par le
- * signal de test. Rend le nombre de flux émis et reçus programmés {émis << 8 | reçus}. */
-unsigned sg_audio_program(const sg_t *s, unsigned test);
+/* Programme le bloc audio matériel (rtl/audio/audio.v) d'après le dernier set_config reçu, sous
+ * le jeton `token` : flux émis et reçus, jeton, décalage du compteur du maître. Coupe tout si
+ * `token` n'est pas celui de ce set_config (ou vaut 0) ou si la fréquence dépasse 50 kHz.
+ * `test` : masque des entrées remplacées par le signal de test. Rend le nombre de flux émis et
+ * reçus programmés {émis << 8 | reçus}. Toutes les écritures passent par sg_audio_reg(). */
+unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test);
+/* The configuration that must be running at local sample `st`: starts the pending one when its
+ * date has passed (§7.4). Returns its token. */
+uint32_t sg_running(sg_t *s, uint32_t st);
+/* A configuration switch is pending: token of the configuration that starts, and its date on the
+ * local sample counter. The configuration running until then is still in the audio block. */
+int sg_switch_pending(const sg_t *s, uint32_t *token, uint32_t *at);
 /* Décalage à donner au bloc audio : compteur du maître moins compteur local. */
 uint32_t sg_audio_offset(const sg_t *s);
 
@@ -117,6 +122,9 @@ unsigned sg_board_ok(void);                     /* 1 si les cartes ADDA et préa
 void sg_send(const uint8_t *frame, unsigned len);
 /* Réglage fin de la fréquence d'échantillonnage locale, en 1/16384 Hz (0 quand nous sommes maître). */
 void sg_clock_trim(int32_t trim);
+/* Comme sg_send, mais le mot de 32 bits d'indice `word` (> 0) est remplacé par le matériel, au départ
+ * de la trame, par le compteur du maître (mot 0 d'une balise, t3 d'une réponse de synchronisation). */
+void sg_send_at(const uint8_t *frame, unsigned len, unsigned word);
 uint32_t sg_now(void);                         /* compteur d'échantillons à l'instant (même base que st) */
 void sg_set_rate(uint32_t rate);
 

@@ -6,7 +6,8 @@
 // Piloté par tests/sim/test_top.py, qui prépare rx.hex et vérifie les résultats.
 //
 // rx.hex : pour chaque trame, longueur (2 octets, poids faible d'abord) puis les octets sans
-// FCS ; une longueur nulle termine.
+// FCS ; une longueur nulle termine. Longueur FFFF : pause, de la durée donnée par les 2 octets
+// suivants en dixièmes de milliseconde.
 //
 // Le MCU est simulé sur son bus de registres (niveaux de 190 ns) : il écrit 0x0E comme le ferait
 // reg_init (0) puis la lecture du sélecteur (position SEL_POS dans les bits 15:14, modèle dans
@@ -85,12 +86,14 @@ module tb_top;
     endtask
 
     // ---------------------------------------------------------------- depuis le SD8
-    integer ftx, nd = 0, ntx = 0;
+    integer ftx, fst, nd = 0, ntx = 0;
     reg [7:0] cur = 0; reg started = 0; reg txp = 0;
     always @(posedge rclk0) begin
         txp <= txen0;
         if (txen0) begin
-            if (!started) begin if (txd0 == 2'b11) begin started <= 1; nd <= 0; end end
+            if (!started) begin if (txd0 == 2'b11) begin       // délimiteur : compteur du maître à cet instant
+                started <= 1; nd <= 0; $fwrite(fst, "%08x\n", dut.au.mt);
+            end end
             else begin
                 cur = {txd0, cur[7:2]};
                 nd <= nd + 1;
@@ -134,17 +137,22 @@ module tb_top;
     integer fj, before, t;
     initial begin
         $readmemh("rx.hex", rx);
-        ftx = $fopen("tx.txt", "w");
+        ftx = $fopen("tx.txt", "w"); fst = $fopen("txst.txt", "w");
         #(`BOOT_NS);                     // démarrage du firmware, choix du mode
         n = rx[pos] | rx[pos + 1] << 8;
         while (n != 0) begin
             pos = pos + 2;
-            before = ntx;
-            send_frame;
-            // attendre la réponse (au plus 6 ms), puis un temps mort
-            for (t = 0; t < 600 && ntx == before; t = t + 1) #10000;
-            #300000;
-            pos = pos + n;
+            if (n == 16'hFFFF) begin     // pause : durée en dixièmes de milliseconde
+                #(100000 * (rx[pos] | rx[pos + 1] << 8));
+                pos = pos + 2;
+            end else begin
+                before = ntx;
+                send_frame;
+                // attendre la réponse (au plus 6 ms), puis un temps mort
+                for (t = 0; t < 600 && ntx == before; t = t + 1) #10000;
+                #300000;
+                pos = pos + n;
+            end
             n = rx[pos] | rx[pos + 1] << 8;
         end
         #(`TAIL_NS);                     // laisser tourner le travail périodique (échanges d'horloge)
@@ -154,7 +162,7 @@ module tb_top;
         fj = $fopen("jtag.txt", "w");
         shift = 0; #100 drck = 1; #100 drck = 0; shift = 1;
         for (i = 0; i < 13312; i = i + 1) begin #50 $fwrite(fj, "%b", tdo); drck = 1; #50 drck = 0; end
-        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx);
+        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx); $fclose(fst);
         $display("tb_top : %0d trames injectées, %0d émises", nsent, ntx);
         $finish;
     end

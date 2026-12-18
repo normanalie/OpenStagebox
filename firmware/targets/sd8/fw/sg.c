@@ -10,9 +10,10 @@ enum { S_DEV = 0, S_STREAM = 1, S_CLOCK = 2, S_FW = 4, S_IOC = 6, S_SYNC = 9, S_
 #define SYNC_EXCHANGES     10
 #define SYNC_INTERVAL_MS   100
 #define BEACON_INTERVAL_MS 100
+#ifndef ACTIVATE_LEAD                /* plus court en simulation du système complet */
 #define ACTIVATE_LEAD      11264     /* échantillons à 48 kHz */
+#endif
 #define CLOCK_SWITCH_LEAD  11264
-#define SLAVE_START_LEAD   10240
 #define ROUTED_RX_FLAGS    0x0380
 #define HDR                22        /* en-tête SoundGrid commun */
 
@@ -88,11 +89,12 @@ static uint8_t *eth(const sg_t *s, const uint8_t *dst, int vlan)
     return p + 2;
 }
 
-static void emit(sg_t *s, const uint8_t *end)
+static void emit_at(sg_t *s, const uint8_t *end, const uint8_t *stamp)
 {
     s->n_tx++;
-    sg_send(out, (unsigned)(end - out));
+    sg_send_at(out, (unsigned)(end - out), stamp ? (unsigned)(stamp - out) >> 2 : 0);
 }
+static void emit(sg_t *s, const uint8_t *end) { emit_at(s, end, 0); }
 
 /* En-tête d'une trame dont nous avons l'initiative (§3.4) ; rend l'adresse du corps. */
 static uint8_t *own_hdr(uint8_t *p, unsigned ctx, unsigned svc_minor, unsigned port, unsigned op, unsigned mc)
@@ -152,6 +154,7 @@ static void set_rate(sg_t *s, uint32_t rate, uint32_t st)
     if (rate && rate != s->rate) {
         if (s->has_pending) s->pending_at = rescale(s->pending_at, st, s->rate, rate);
         if (s->has_switch) s->switch_at = rescale(s->switch_at, st, s->rate, rate);
+        if (s->trans_state == 5) s->unmute_at = rescale(s->unmute_at, st, s->rate, rate);
         s->rate = rate;
         sg_set_rate(rate);
         servo_reset(&s->servo); sg_clock_trim(0);
@@ -168,13 +171,6 @@ static void clock_sync(sg_t *s, uint32_t st, uint32_t m_st)
 static uint32_t align512(uint32_t x) { return (x + 511) & ~511u; }
 static uint32_t lead(const sg_t *s, uint32_t samples48k) { return samples48k * (s->rate / 100) / 480; }
 
-static struct sg_start *find_start(sg_t *s, uint32_t token)
-{
-    for (unsigned i = 0; i < 4; i++)
-        if (s->starts[i].used && s->starts[i].token == token) return &s->starts[i];
-    return 0;
-}
-
 /* Fait démarrer la configuration en attente quand son heure est passée (§7.4) ; rend le jeton en cours. */
 static uint32_t running_token(sg_t *s, uint32_t st)
 {
@@ -183,16 +179,11 @@ static uint32_t running_token(sg_t *s, uint32_t st)
         s->has_pending = 0;
         con_puts("config "); con_hex(s->running, 8); con_puts(" en cours\n");
     }
-    /* Esclave : notre configuration démarre quand la balise du maître porte son jeton. */
+    /* Esclave : la balise du maître porte déjà notre jeton comme jeton en cours (sa date est passée
+     * ou n'a pas été vue) : démarrer tout de suite. */
     if (s->token != s->running && s->has_net && s->net_token == s->token && !s->has_pending && locked(s)) {
-        struct sg_start *e = find_start(s, s->token);
-        uint32_t cur = now_st(s, st);
-        if (!e || cur - e->at < 0x80000000u) {
-            s->running = s->token;
-            s->activation_token = s->token;
-            s->activation_at = e ? e->at : cur;
-            con_puts("config "); con_hex(s->running, 8); con_puts(" en cours (balise)\n");
-        }
+        s->running = s->token;
+        con_puts("config "); con_hex(s->running, 8); con_puts(" en cours (balise)\n");
     }
     return s->running;
 }
@@ -209,7 +200,7 @@ static void start_sync(sg_t *s, uint32_t ms)
 static void stand_down(sg_t *s)
 {
     if (s->is_master) {
-        con_puts("horloge : plus maître\n");
+        con_puts("horloge : plus maitre\n");
         s->is_master = 0; s->has_switch = 0;
         s->trans_state = 0; s->trans_value = 1;
     }
@@ -230,18 +221,26 @@ static void follow(sg_t *s, const uint8_t *m, unsigned cls, unsigned prio, uint3
 
 static void become_master(sg_t *s, unsigned cls, unsigned prio, uint32_t rate, uint32_t st, uint32_t ms)
 {
-    if (!s->is_master) {
+    int taking = !s->is_master;
+    if (taking) {
         /* Garder la base de temps suivie jusque-là ; sinon la nôtre. */
         if (!s->has_mref) { s->moff = 0; s->has_mref = 1; }
         con_puts("horloge : nous sommes MAITRE\n");
         s->is_master = 1; s->has_switch = 0;
         s->sync_left = 0; s->synced = 1;
         servo_reset(&s->servo); sg_clock_trim(0);          /* notre quartz devient la référence */
-        s->trans_state = 0; s->trans_value = 1;
-        s->next_beacon_ms = ms;
+        s->next_beacon_ms = ms; s->sticky = 2;
     }
     memcpy(s->master, s->mac, 6); s->m_class = (uint8_t)cls; s->m_prio = (uint8_t)prio; s->has_master = 1;
     set_rate(s, rate, st);
+    if (taking) {
+        /* L'ancien maître a annoncé « coupé à telle date » (mot 10 = 2, puis 1) : ses esclaves se
+         * sont coupés et attendent du nouveau maître « son rendu à telle date » (bit 4). Le DSPRO le
+         * publie avec la date de l'activate_config que LV1 lui envoie ; LV1 n'en envoie pas au SD8
+         * qui devient maître : nous fixons la date nous-mêmes. Sans cela, le DSPRO restait coupé. */
+        uint32_t cur = now_st(s, st), at = align512(cur + lead(s, ACTIVATE_LEAD));
+        s->trans_state = 5; s->trans_value = at; s->unmute_at = st + (at - cur);
+    }
 }
 
 static void schedule_switch(sg_t *s, uint32_t st)
@@ -537,7 +536,7 @@ static unsigned tunnel_sd8(const sg_t *s, unsigned sub, const uint8_t *tx, unsig
         return sd8_state(d);
     case 0x11: return sd8_state(d);
     default:
-        con_puts("tunnel 53 : sous-commande inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
+        con_puts("tunnel 53 : inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
         return 0;
     }
 }
@@ -625,13 +624,10 @@ static uint8_t *body_set_config(sg_t *s, uint8_t *b, const uint8_t *q, unsigned 
         } else if (hw) res = SG_STREAM_REFUSED;
         put16(b, res);
     }
-    if (s->has_master && !s->is_master) {
-        /* Esclave : pas d'activate_config ; départ estimé à une avance fixe après set_config. */
-        uint32_t mst = master_st(s, st);
-        uint32_t at = align512(mst + lead(s, SLAVE_START_LEAD));
-        s->has_pending = 1; s->pending_token = token; s->pending_at = st + (at - mst);
-        s->activation_token = token; s->activation_at = at;
-    }
+    /* Esclave : pas d'activate_config. La date de départ viendra de la balise du maître (mots 8 et
+     * 9) ; une échéance d'un set_config précédent ne vaut plus. */
+    if (s->has_master && !s->is_master) s->has_pending = 0;
+    (void)st;
     return b;
 }
 
@@ -642,9 +638,9 @@ static uint8_t *body_activate(sg_t *s, uint8_t *b, const uint8_t *q, uint32_t st
     s->activated = token;
     uint32_t cur = now_st(s, st);
     uint32_t at = align512(cur + lead(s, ACTIVATE_LEAD));
-    s->activation_token = token; s->activation_at = at;
+    s->activation_at = at;
     s->has_pending = 1; s->pending_token = token; s->pending_at = st + (at - cur);
-    if (s->is_master) { s->trans_state = 5; s->trans_value = at; }
+    if (s->is_master) { s->trans_state = 5; s->trans_value = at; s->unmute_at = s->pending_at; }
     con_puts("activate "); con_hex(token, 8); con_puts(" a "); con_hex(at, 8); con_putc('\n');
     put32(b, OK); put32(b + 4, at);
     return b + 8;
@@ -866,16 +862,16 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             s->heard = 1;
             s->beacon_ms = ms; s->has_beacon = 1;
             if (plen >= 70) {
-                uint32_t tok = get32(p + 50), tstate = get32(p + 62), tval = get32(p + 66);
-                if (tstate == 2) {
-                    struct sg_start *e = find_start(s, tok);
-                    if (!e) { e = &s->starts[s->starts_i]; s->starts_i = (uint8_t)((s->starts_i + 1) & 3); }
-                    e->used = 1; e->token = tok; e->at = tval;
-                } else if (tstate == 5 && s->has_pending && s->activated != s->pending_token) {
-                    if (!(s->activation_token == s->pending_token && s->activation_at == tval)) {
-                        s->activation_token = s->pending_token; s->activation_at = tval;
-                        s->pending_at = st + (tval - m_st);
-                    }
+                /* Mot 7 : jeton en cours chez le maître ; mot 8 : jeton suivant ; mot 9 : sa date de
+                 * départ sur le compteur du maître, 1 tant qu'elle n'est pas fixée (pilote Waves et
+                 * serveur SGS lisent ces mots ; les mots 10 et 11 ne concernent que la coupure du son
+                 * au passage du maître). */
+                uint32_t tok = get32(p + 50), next = get32(p + 54), at = get32(p + 58);
+                if (!s->is_master && next == s->token && s->running != s->token && at != 1 &&
+                    !(s->has_pending && s->pending_token == next && s->activation_at == at)) {
+                    s->has_pending = 1; s->pending_token = next; s->activation_at = at;
+                    s->pending_at = st + (at - m_st);
+                    con_puts("depart "); con_hex(next, 8); con_puts(" a "); con_hex(at, 8); con_putc('\n');
                 }
                 s->net_token = tok; s->has_net = 1;
                 running_token(s, st);
@@ -894,12 +890,15 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
             uint32_t t2 = now_st(s, st);                  /* arrivée : horodatage matériel */
             uint8_t *b = own_hdr(eth(s, src, 0), 3, 0x04, S_SYNC, 0x03, 0x09);
             memset(b, 0, 28);
-            /* départ : compteur relu juste avant l'émission (le traitement prend du temps ; t2 + 1
-             * faisait sous-estimer à l'esclave l'heure du maître de la moitié de ce délai) */
+            /* Témoin de la demande renvoyé : le DSPRO esclave numérote ses demandes (rafales de 10)
+             * et ne reconnaît une réponse qu'à son numéro ; à 0, il recommençait sans fin. */
+            memcpy(b - 8, p + 14, 8);
+            /* départ : écrit par le matériel au début de l'émission (sg_send_at) ; la valeur
+             * logicielle ne sert qu'au banc hôte */
             uint32_t t3 = now_st(s, sg_now());
             if (s32(t3 - t2) < 1) t3 = t2 + 1;
             put32(b + 4, t1); put32(b + 12, t2); put32(b + 20, t3);
-            emit(s, b + 28);
+            emit_at(s, b + 28, b + 20);
         }
         return;
     }
@@ -935,21 +934,42 @@ void sg_handle(sg_t *s, const uint8_t *f, unsigned len, uint32_t st, uint32_t ms
     request(s, src, p, sp, op, p + HDR, plen - HDR, st, ms);
 }
 
+uint32_t sg_running(sg_t *s, uint32_t st) { return running_token(s, st); }
+
+int sg_switch_pending(const sg_t *s, uint32_t *token, uint32_t *at)
+{
+    if (!s->has_pending) return 0;
+    *token = s->pending_token; *at = s->pending_at;
+    return 1;
+}
+
 void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
 {
     if (!s->has_master) return;
     running_token(s, st);
     if (s->is_master) {
         if (s->has_switch && s32(st - s->switch_at) >= 0) { s->has_switch = 0; s->trans_state = 1; s->trans_value = 1; }
-        if (s->trans_state == 5 && !s->has_pending) { s->trans_state = 0; s->trans_value = 1; }
+        if (s->trans_state == 5 && !s->has_pending && s32(st - s->unmute_at) >= 0) { s->trans_state = 0; s->trans_value = 1; }
         if (s32(ms - s->next_beacon_ms) >= 0) {          /* balise, 10 fois par seconde */
             s->next_beacon_ms += BEACON_INTERVAL_MS;
             if (s32(ms - BEACON_INTERVAL_MS - s->next_beacon_ms) > 0) s->next_beacon_ms = ms - BEACON_INTERVAL_MS;
             uint8_t *b = own_hdr(eth(s, BCAST, 1), 0, 0x04, S_SYNC, 0x01, 0x09);
             memset(b, 0, 48);
-            put32(b, now_st(s, st)); put32(b + 16, s->rate); put32(b + 28, s->running);
-            put32(b + 36, 1); put32(b + 40, s->trans_state); put32(b + 44, s->trans_value);
-            emit(s, b + 48);
+            /* Mot 5 (« SOE Master Sticky ») à 1 dans les deux premières balises après la prise du
+             * rôle, comme le DSPRO : un pilote Mac esclave réinitialise alors son estimation. Mots 8
+             * et 9 : configuration activée et sa date, tant qu'elle n'a pas démarré (1 = pas de date). */
+            put32(b + 16, s->rate);
+            if (s->sticky) { s->sticky--; put32(b + 20, 1); }
+            put32(b + 28, s->running);
+            if (s->has_pending) { put32(b + 32, s->pending_token); put32(b + 36, s->activation_at); }
+            else put32(b + 36, 1);
+            put32(b + 40, s->trans_state); put32(b + 44, s->trans_value);
+            /* Mot 0 écrit par le matériel au départ de la trame, comme le DSPRO (ses mots 0 avancent
+             * d'exactement 4 800) : lu en début de boucle, il retardait de plusieurs échantillons,
+             * variables (copie, attente derrière l'audio), et un esclave DSPRO se recale dès 8
+             * échantillons d'écart. La valeur logicielle ne sert qu'au banc hôte. */
+            put32(b, now_st(s, st));
+            emit_at(s, b + 48, b);
         }
         return;
     }
@@ -972,20 +992,22 @@ void sg_tick(sg_t *s, uint32_t st, uint32_t ms)
  * (sinon les paquets sont décalés de moff ; relevé sur carte face à un appareil du commerce, 2026-12-14). */
 uint32_t sg_audio_offset(const sg_t *s) { return (locked(s) && s->has_mref) ? s->moff : 0; }
 
-unsigned sg_audio_program(const sg_t *s, unsigned test)
+unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
 {
     static const uint8_t sghdr[14] = { 0x01,0x05,0x03,0x00,0x01,0x10,0x01,0x00,0x01,0x00,0x00,0x00,0x00,0x00 };
     struct cfg_it it; const uint8_t *e; unsigned n, ntx = 0, nrx = 0;
     sg_audio_reg(0, 0);                                   /* réception coupée */
     for (unsigned i = 0; i < SG_HW_TX; i++) sg_audio_reg(8 + i, 0);   /* émission coupée */
     for (unsigned i = 4; i < 8; i++) sg_audio_reg(i, 0);
-    if (!s->running || s->running != s->token || s->rate > 50000) {
+    if (!token || token != s->token || s->rate > 50000) {
         sg_audio_reg(0, test << 8);
         return 0;
     }
     unsigned lgs = 0, f32 = 0;                            /* registre 18 ; un flux reçu de 32 ? */
     cfg_begin(s, &it);
-    while (cfg_next_tx(&it, &e, &n)) {
+    /* Esclave pas encore verrouillé : nos dates ne sont pas celles du maître, le récepteur jetterait
+     * ou placerait mal nos paquets. Rien n'est émis ; audio_follow reprogramme au verrouillage. */
+    while (sg_clock_state(s) != 2 && cfg_next_tx(&it, &e, &n)) {
         if (!tx_accepted(e, n, ntx)) continue;
         unsigned fpp = get16(e + 12);
         lgs |= fpp_code(fpp) << (2 * ntx);
@@ -993,7 +1015,7 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
         memset(h, 0, sizeof h);
         memcpy(h, e, 6); memcpy(h + 6, s->mac, 6); h[12] = 0x89; h[13] = 0x08;
         memcpy(h + 14, sghdr, 14);
-        put32(h + 28, s->running);
+        put32(h + 28, token);
         put16(h + 44, fpp); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
         for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
         uint32_t cfg = 0;
@@ -1020,7 +1042,7 @@ unsigned sg_audio_program(const sg_t *s, unsigned test)
         }
         nrx++;
     }
-    sg_audio_reg(3, s->running);
+    sg_audio_reg(3, token);
     sg_audio_reg(1, sg_audio_offset(s));
     /* Retard de lecture : 48 échantillons, 80 si un flux reçu a des paquets de 32 (doit rester sous
      * 128 - le plus grand fpp reçu ; 80 n'est pas mesuré). Tailles des paquets : registre 18. */
