@@ -49,8 +49,6 @@ Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-rele
 - Only LV1 16.5.267.371 on Windows 11 was tried. A later LV1 version may refuse the driver.
 - There is no driver for macOS.
 - The number under which the SD8 presents itself to LV1 is not an official allocation. A future product could use it.
-- The driver in the public release was rebuilt with an original front-panel drawing. Its code is the one LV1 loaded, but
-  this exact file has not been loaded by LV1 yet.
 - Touch control of the panel has not been tried on a real touch screen.
 
 ## Installation

@@ -14,7 +14,7 @@ manufacturer.** The layout and file names follow the convention that LV1 expects
 | `Resources/extensions.txt` | `make_bundle.py` | file extension of the `PNG_` and `Presets` folders. **Inferred** |
 | `Resources/Presets/DefaultPreset.xml` | `make_bundle.py` | default rate and clock source. YAML text despite the extension |
 | `Resources/REFLASH/IOBoxSendDelay.xml` | `make_bundle.py` | block delay for updates sent by LV1; unused, since the firmware refuses them |
-| `Resources/PNG_/sd8_inventory_icon.png` | `assets/generate_front_panel.py` | icon in the device list |
+| `Resources/PNG_/sd8_inventory_icon.png` | `assets/sd8_icon.png` | icon in the device list |
 
 Nine files in total. OpenStagebox Manager checks the SHA-256 of each one.
 

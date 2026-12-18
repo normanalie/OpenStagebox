@@ -10,7 +10,8 @@ Windows computer is needed to run the tests, and a licensed LV1 to try the resul
 | `devices/sd8/driver.c` | module: device, display and gain interfaces, tunnel, worker thread |
 | `devices/sd8/panel.c` | control panel: Win32 and GDI, touch and mouse |
 | `devices/sd8/sd8.h` | interface between the two |
-| `assets/generate_front_panel.py` | draws the front panel |
+| `assets/sd8_face.png`, `assets/sd8_icon.png` | Behringer SD8 front panel picture and inventory icon |
+| `assets/png_to_bmp.py` | turns the picture into the BMP the DLL includes |
 | `bundle/make_bundle.py` | creates the bundle and the installer payload |
 | `bundle/setup.c` | stand-alone console installer |
 | `tests/host_harness.c` | imitates LV1 and an SD8 |
@@ -53,11 +54,19 @@ SOURCE_DATE_EPOCH=$(date +%s) make -C drivers/waves-lv1
 
 ## Artwork
 
-`assets/generate_front_panel.py` produces an original drawing of the front panel. The panel picture and the inventory
-icon come from it. It needs only Python. Do not add photographs or drawings from a manufacturer to the repository.
+The panel background is the Behringer SD8 front panel picture, `assets/sd8_face.png`, already at display size (1152
+pixels wide, 0.75 of the 1536 x 514 coordinate system of `panel.c`). `assets/png_to_bmp.py` turns it into the BMP the DLL
+includes, with the standard library only, so that the build gives the same bytes everywhere. When it draws the picture,
+the panel masks AES50 lamp B and strikes out "AES50" with "SoundGrid" tagged above it. `assets/sd8_icon.png` is the
+same picture 256 pixels wide, for the LV1 device list. With these files, `make bundle` gives back the exact DLL and icon
+that LV1 16.5.267.371 loaded.
+
+`render_panel.exe --image out.bmp [width]` renders the tagged picture alone, without controls: this is
+`manager/resources/assets/sd8_soundgrid.png`, shown by the README and the Manager. Render it again on Windows when the
+picture or the tag changes (the tag uses the Ink Free font).
 
 `panel.c` places the gain rings, 48 V buttons and meters at fixed positions on that picture (`jack_x`, `JACK_Y`,
-`FANTOME_Y`, `OUT_Y`). If you move a connector in the drawing, update these constants and check the rendering with
+`FANTOME_Y`, `OUT_Y`). If you change the picture, update these constants and check the rendering with
 `render_panel.exe`.
 
 ## Tests, without LV1

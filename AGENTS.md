@@ -22,6 +22,7 @@ Never add a second implementation of something listed here.
 
 1. **No manufacturer content.** No Behringer, Midas or Waves file, extract, decompiled code, manual, picture, licence
    or key. Facts needed for interoperability are written in our own words. In doubt, leave it out and say so.
+   One exception, decided by the owner: the Behringer SD8 front panel picture, listed in `scripts/check_publication.py`.
 2. **No compiled, captured or private file**: no `.bit`, `.dll`, `.exe`, capture, address, account, workstation path.
    `make check` enforces part of this. Do not widen its allowlist to make it pass.
 3. **No reference to private material**, not even by name or link.

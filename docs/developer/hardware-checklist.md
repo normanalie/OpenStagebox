@@ -31,7 +31,7 @@ and A5 have passed.
 | B1 | Install the driver while LV1 is open | refused, nothing modified | |
 | B2 | Close LV1, install | 9 files verified | |
 | B3 | Start LV1, selector A1-8 | "Music Tribe > SD8", no "Incompatible devices" | |
-| B4 | Rebuilt public driver (original front-panel drawing): SHA-256 of the DLL noted, loaded by LV1, panel opened | device online; drawing, gain rings, 48 V buttons and meters aligned and working | |
+| B4 | Driver from the Manager: SHA-256 of the DLL noted (expected `3d44bf08…`), loaded by LV1, panel opened | device online; picture, tag, gain rings, 48 V buttons and meters aligned and working | |
 | B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | |
 | B6 | Complete installation from a factory SD8 | both components installed | |
 

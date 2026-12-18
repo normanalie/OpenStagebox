@@ -47,7 +47,7 @@ Behaviour:
 - **Presets.** Gains and 48 V are saved in the LV1 session and applied again when the SD8 comes online.
 - **Clock.** LV1 gives the module the elected master, the rate and the clock source. The module must hand these back to
   LV1, which then sends the clock order to the stagebox. Without this step the SD8 has no master and stays red.
-- **Panel.** Front-panel drawing with gain rings, 48 V buttons, meters and an Identify button. It is made for touch: up
+- **Panel.** Behringer front panel picture, AES50 tagged "SoundGrid", with gain rings, 48 V buttons, meters and an Identify button. It is made for touch: up
   to ten fingers, vertical drag for gain, double tap for 0 dB.
 - **Capacity.** Up to 16 stageboxes.
 
@@ -71,7 +71,7 @@ SD8 from LV1: the package contains only a blank image, and the firmware refuses 
 | Item | Status |
 |---|---|
 | Module 1.0.1.1 loaded by LV1: attachment, gain, 48 V, clock | **Verified** |
-| Public build, with an original drawing instead of the earlier front-panel picture | same code, but **this rebuilt DLL has not been loaded by LV1 yet** |
+| Public build, with the Behringer front panel picture | **same SHA-256** as the module loaded by LV1 |
 | Meters in the panel, with a real SD8 | not recorded |
 | Touch on a real touch screen | not tried; the contact logic is tested without a screen |
 | Two or more SD8 on one network | not tried |

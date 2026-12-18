@@ -15,7 +15,7 @@
  * DLL à la place du panneau de l'IOX. Les réglages passent par sd8_demander_* (appliqués en
  * arrière-plan) ; l'affichage suit sd8_lire.
  *
- * L'image de la face avant (assets/generate_front_panel.py, dessin original) est un BMP
+ * L'image de la face avant (photo Behringer, assets/sd8_face.png via png_to_bmp.py) est un BMP
  * inclus à la compilation depuis IMAGE_BMP (voir le Makefile).
  */
 #define WIN32_LEAN_AND_MEAN
@@ -947,6 +947,46 @@ int panneau_rendu_bmp(const char *chemin, const sd8_etat *s, int clignotant)
 }
 
 #ifdef PANNEAU_ESSAI
+/* Picture of the front panel alone, as the panel draws it (lamp B masked, "SoundGrid" tagged),
+ * without controls nor status bar, at the given width: the picture of the README and the Manager. */
+int panneau_rendu_image_bmp(const char *chemin, int largeur)
+{
+    int l = S(IMG_L), h = S(IMG_H_AFF);
+    HDC ecran = GetDC(NULL);
+    HDC m = CreateCompatibleDC(ecran), r = CreateCompatibleDC(ecran);
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), l, -h, 1, 24, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
+    void *bits = NULL, *rbits = NULL;
+    HBITMAP bm = CreateDIBSection(m, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    HGDIOBJ a = SelectObject(m, bm);
+    image(m);
+    int rh = (int)lround((double)h * largeur / l);
+    BITMAPINFO rbi = {{sizeof(BITMAPINFOHEADER), largeur, -rh, 1, 24, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
+    HBITMAP rbm = CreateDIBSection(r, &rbi, DIB_RGB_COLORS, &rbits, NULL, 0);
+    HGDIOBJ ra = SelectObject(r, rbm);
+    SetStretchBltMode(r, HALFTONE);
+    SetBrushOrgEx(r, 0, 0, NULL);
+    StretchBlt(r, 0, 0, largeur, rh, m, 0, 0, l, h, SRCCOPY);
+    GdiFlush();
+    int ligne = (largeur * 3 + 3) & ~3, ok = 0;
+    FILE *f = fopen(chemin, "wb");
+    if (f) {
+        BITMAPFILEHEADER fh = {0x4d42, (DWORD)(sizeof fh + sizeof rbi.bmiHeader + (DWORD)(ligne * rh)), 0, 0,
+                               (DWORD)(sizeof fh + sizeof rbi.bmiHeader)};
+        fwrite(&fh, sizeof fh, 1, f);
+        fwrite(&rbi.bmiHeader, sizeof rbi.bmiHeader, 1, f);
+        fwrite(rbits, (size_t)(ligne * rh), 1, f);
+        ok = fclose(f) == 0;
+    }
+    SelectObject(r, ra);
+    SelectObject(m, a);
+    DeleteObject(rbm);
+    DeleteObject(bm);
+    DeleteDC(r);
+    DeleteDC(m);
+    ReleaseDC(NULL, ecran);
+    return ok;
+}
+
 /* Essai des contacts sans fenêtre ni écran tactile : scénarios joués directement sur les
  * fonctions de contact, à l'échelle 2 avec un décalage. Rend le nombre d'échecs. */
 #include <stdarg.h>

@@ -54,12 +54,12 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
-| Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1 with the earlier front-panel picture |
+| Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gives |
 | Gain, 48 V and clock from LV1 | **Hardware** | |
 | Interface, presets, clock hand-over | **Simulated** | `host_harness.exe` on Windows 11, with the public build |
 | Panel drawing and touch logic | **Software** | `render_panel.exe`; no real touch screen |
 | Panel meters with a real SD8 | **Pending** | no record |
-| **Public rebuild with the original drawing** | **Pending in LV1** | same code; not loaded by LV1 yet |
+| Public build, identical to the file loaded by LV1 | **Software** | same SHA-256 for all nine files, 2026-12-18 |
 | Other LV1 versions, Windows 10 | **Pending** | |
 
 ## OpenStagebox Manager

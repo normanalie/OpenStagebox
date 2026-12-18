@@ -8,6 +8,7 @@ from ..core.errors import ManagerError
 from ..operations.driver import OPERATIONS
 from ..operations.firmware import describe_record
 from ..platform import system
+from ..platform.paths import resource_root
 from .widgets import (CheckLine, Info, OperationCard, StageboxPicture, button, label, line, panel, row, scroll,
                       set_role)
 
@@ -50,10 +51,10 @@ class HomePage(QWidget):
         lay.setSpacing(9)
         outer.addWidget(area, 1)
 
+        self.picture = StageboxPicture(resource_root() / "assets" / "sd8_soundgrid.png")
+        lay.addWidget(self.picture)
         head = QHBoxLayout()
         head.setSpacing(16)
-        self.picture = StageboxPicture()
-        head.addWidget(self.picture, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(4)
         self.dev_title = label("Looking for a stagebox…", "title")

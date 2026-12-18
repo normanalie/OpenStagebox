@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from html import escape
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QToolTip,
                                QVBoxLayout, QWidget)
 
@@ -317,12 +318,28 @@ class OperationCard(QPushButton):
 
 
 class StageboxPicture(QWidget):
-    """Own line drawing of the stagebox: ports on the left, eight inputs above eight outputs."""
+    """Front panel of the SD8, AES50 struck out and tagged "SoundGrid", as the LV1 panel draws it.
+    Dimmed while no stagebox is connected."""
 
-    def __init__(self):
+    def __init__(self, picture: Path):
         super().__init__()
         self._on = False
-        self.setFixedSize(118, 72)
+        self._pixmap = QPixmap(str(picture))
+        self._ratio = self._pixmap.height() / self._pixmap.width() if not self._pixmap.isNull() else 0.3
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMinimumWidth(240)
+        self.setAccessibleName("Behringer SD8 front panel, AES50 tagged SoundGrid")
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return round(width * self._ratio)
+
+    def sizeHint(self) -> QSize:
+        return QSize(440, self.heightForWidth(440))
 
     def set(self, connected: bool) -> None:
         self._on = connected
@@ -330,27 +347,10 @@ class StageboxPicture(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(theme.LINE), 1))
-        p.setBrush(QColor(theme.PANEL))
-        p.drawRoundedRect(QRectF(0.5, 0.5, 117, 71), 10, 10)
-        edge, part = QColor(theme.TEXT if self._on else "#66727a"), QColor(theme.MUTED if self._on else "#4b545e")
-        p.setBrush(QColor("#0f1216"))
-        p.setPen(QPen(edge, 1.3))
-        p.drawRoundedRect(QRectF(13, 20, 92, 32), 2.5, 2.5)
-        p.setPen(QPen(edge, 1.6, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(QPointF(10, 24), QPointF(10, 48))
-        p.drawLine(QPointF(108, 24), QPointF(108, 48))
-        p.setPen(QPen(part, 1))
-        p.setBrush(Qt.NoBrush)
-        for y in (27.5, 35, 42.5):
-            p.drawRect(QRectF(18.5, y, 5, 4.2))
-        for i in range(8):
-            for y in (31, 43):
-                p.drawEllipse(QPointF(32.5 + i * 9.3, y), 3.1, 3.1)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.GREEN if self._on else "#4b545e"))
-        p.drawEllipse(QPointF(21, 23.8), 1.3, 1.3)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setOpacity(1.0 if self._on else 0.45)
+        w = min(self.width(), round(self.height() / self._ratio))
+        p.drawPixmap(QRectF((self.width() - w) / 2, 0, w, w * self._ratio).toRect(), self._pixmap)
 
 
 class CheckLine(QWidget):

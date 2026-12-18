@@ -18,20 +18,18 @@ export SOURCE_DATE_EPOCH ?= 1797279838
 # Preferred load address. Fixed too: by default the linker derives it from the output path.
 IMAGE_BASE := 0x25a360000
 
-# Panel background and inventory icon. Override only with pictures you may redistribute.
+# Panel background and inventory icon: the Behringer SD8 front panel picture, already at display size
+# (assets/). The panel masks AES50 lamp B and tags "SoundGrid" over "AES50" when it draws it.
 FACE_BMP ?= $(B)/sd8_face.bmp
-ICON_PNG ?= $(B)/sd8_icon.png
+ICON_PNG ?= assets/sd8_icon.png
 
 all: bundle setup tests
 bundle: $(B)/sd8_paquet.bin
 setup: $(B)/SD8ControlSetup.exe
 tests: $(B)/host_harness.exe $(B)/render_panel.exe
 
-$(B)/sd8_face.bmp: assets/generate_front_panel.py | $(B)
-	$(PYTHON) $< --bmp $@
-
-$(B)/sd8_icon.png: assets/generate_front_panel.py | $(B)
-	$(PYTHON) $< --icon $@
+$(B)/sd8_face.bmp: assets/png_to_bmp.py assets/sd8_face.png | $(B)
+	$(PYTHON) $^ $@
 
 # The linker records this file name in the DLL export table: renaming it changes the binary.
 $(B)/sd8_natif.dll: $(DEV)/driver.c $(DEV)/panel.c $(DEV)/sd8.h $(FACE_BMP) | $(B)

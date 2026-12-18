@@ -5,7 +5,9 @@ Versions of the three components are independent. Dates are build dates.
 ## Unreleased: first public structure
 
 - Firmware 1.1.1: same sources and same FPGA configuration data as the version that runs on the SD8.
-- LV1 driver 1.0.1.1: the front panel and the icon are now original drawings. Same code; not loaded by LV1 yet.
+- LV1 driver 1.0.1.1: the Behringer front panel picture, AES50 tagged "SoundGrid". The sources give back the exact files
+  that LV1 loaded.
+- Manager 0.9.0: shows the same tagged picture of the SD8 on its home page.
 - Manager 0.9.0: embeds that driver. A driver installed from an earlier package is reported as a different build and
   is saved before it is replaced.
 - `tools/flashing/sd8_flash.py`: new command line over the Manager's USB code. Never used on a real SD8 in this form.

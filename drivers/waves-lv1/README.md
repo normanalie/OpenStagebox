@@ -7,7 +7,7 @@ installed LV1. Independent project, not affiliated with Waves Audio or Music Tri
 | Folder | Content |
 |---|---|
 | `devices/sd8/` | module (`driver.c`) and panel (`panel.c`) |
-| `assets/` | script that draws the front panel |
+| `assets/` | Behringer SD8 front panel picture and inventory icon, `png_to_bmp.py` |
 | `bundle/` | bundle generator and stand-alone installer |
 | `tests/` | `host_harness.c` (imitates LV1 and an SD8), `render_panel.c` (draws the panel) |
 
@@ -26,8 +26,8 @@ Test on Windows:
 ```
 
 **Status.** Version 1.0.1.1 was loaded by LV1 16.5.267.371, the only version tried: attachment, gain, 48 V and clock
-work at 44.1 and 48 kHz. The public build has the same code with an original front-panel drawing; that rebuilt DLL has
-not been loaded by LV1 yet. At 88.2 and 96 kHz there is no audio and LV1 gives no warning.
+work at 44.1 and 48 kHz. `make bundle` gives back the exact files that LV1 loaded (same SHA-256), with the Behringer
+front panel picture: the panel masks AES50 lamp B and tags "SoundGrid" over "AES50". At 88.2 and 96 kHz there is no audio and LV1 gives no warning.
 
 More: [integration](../../docs/integrations/waves-lv1/index.md) ·
 [development](../../docs/integrations/waves-lv1/driver-development.md) ·

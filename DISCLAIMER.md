@@ -12,5 +12,6 @@ tests, and lower amplifiers first. There is no fitness for live use until a rele
 
 **No warranty.** The project is provided as is, without any warranty, to the extent permitted by law.
 
-**No manufacturer content.** The repository and the releases contain no firmware, software or picture of a
-manufacturer. You provide the official file yourself if you want to restore it.
+**Manufacturer content.** The repository and the releases contain no firmware or software of a manufacturer. You provide
+the official file yourself if you want to restore it. The only manufacturer content is the Behringer SD8 front panel
+picture, used by the LV1 panel, the Manager and this documentation.

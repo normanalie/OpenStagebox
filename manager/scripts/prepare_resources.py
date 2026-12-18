@@ -36,7 +36,7 @@ from openstagebox.platform.paths import STAGED  # noqa: E402
 
 TRACKED = ROOT / "resources"
 ALLOWED = {
-    *(f"assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png")),
+    *(f"assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png")),
     *(f"devices/{n}.json" for n in ("sd8", "sd16", "s16", "s32", "dl8", "dl16", "dl32")),
     "manifests/factory-sd8.json", "manifests/firmware-sd8-1.1.1.json", "manifests/driver-waves-lv1-1.0.1.1.json",
 }
