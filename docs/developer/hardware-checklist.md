@@ -16,7 +16,7 @@ Release: ______  SHA-256: ______  Windows: ______  LV1: ______  SD8 serial: ____
 | A2 | SD8 switched on with USB | "SD8, revision A", controller 03.00 | |
 | A3 | Install firmware, check page, then Cancel | "Nothing was modified", SD8 still starts | |
 | A4 | Restore original firmware with the official 3.1 file | all blocks acknowledged; starts as a normal SD8 | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
-| A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
+| A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | pass, Manager build `e346396d`, Windows 11, 2026-12-18; pass with build 73cb996, Manager build `9a66e588`, Windows 11, 2026-12-18 |
 | A6 | Unplug USB half-way through an installation | error, then recovery instructions | |
 | A7 | Power on again with USB and repeat A5 | starts normally | |
 | A8 | Two stageboxes in update mode | refused until one is selected | |
