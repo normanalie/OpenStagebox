@@ -76,7 +76,9 @@ class Driver:
 def gui(services, monkeypatch, request):
     app = create_app()
     if sys.platform == "darwin":
-        app.setFont(QFont("Helvetica Neue", 13))
+        font = QFont("Helvetica Neue")
+        font.setPixelSize(13)                     # same size as the application, fixed family for stable pictures
+        app.setFont(font)
     errors = []
     monkeypatch.setattr(sys, "excepthook", lambda k, v, t: errors.append(v))
     log = services.paths.logs / "x.log"
@@ -95,13 +97,16 @@ def test_home(gui, usb, unit, lv1):
     home = gui.w.home
     assert "Behringer SD8" in gui.text() and "Connected" in gui.text() and home.go.isEnabled()
     assert [w.mark._status for w in home.lines] == ["ok", "ok", "warning"], "no backup is possible: never shown as passed"
-    assert "No backup possible" in home.lines[2].toolTip() and "SoundGrid" in home.cards["install-firmware"].toolTip()
+    assert [w.state.text() for w in home.lines] == ["Passed", "Passed", "Warning"], "the state is written, not only coloured"
+    assert "No backup possible" in home.lines[2].detail.text() and "SoundGrid" in home.cards["install-firmware"].toolTip()
+    assert home.bar.status.text_full() == "Ready: Install OpenStagebox firmware. 1 warning."
     gui.shot("home")
     gui.select("uninstall-driver")
     assert "is not installed" in gui.text() and not home.go.isEnabled()
     gui.shot("home-uninstall")
     gui.select("restore-factory")
-    assert "in the next step" in home.lines[1].toolTip() and home.go.isEnabled()
+    assert "in the next step" in home.lines[1].detail.text() and home.lines[1].mark._status == "pending"
+    assert home.go.isEnabled()
     gui.shot("home-restore")
     gui.select("install-driver")
     assert home.go.isEnabled() and home.go.text() == "Install driver"
@@ -111,13 +116,13 @@ def test_home(gui, usb, unit, lv1):
 def test_home_without_stagebox(gui, usb):
     gui.w.resize(gui.w.minimumSize())
     gui.shot("home-small")
-    gui.w.resize(480, 620)
+    gui.w.resize(720, 540)
     usb.devices.clear()
     gui.w.refresh()
     gui.idle()
     gui.idle()
-    assert "No stagebox connected" in gui.text() and not gui.w.home.go.isEnabled()
-    assert {w.mark._status for w in gui.w.home.lines} == {"off"}
+    assert "No stagebox detected" in gui.text() and not gui.w.home.go.isEnabled()
+    assert {w.mark._status for w in gui.w.home.lines} == {"pending"}, "pending, never passed, without a stagebox"
     gui.shot("home-empty")
     usb.devices[:] = [SimulatedStagebox("SD8  01.03")]
     gui.w.refresh()
@@ -139,11 +144,13 @@ def test_lv1_cards_exist_on_windows_only(services, monkeypatch):
 
 def test_documentation_is_embedded(gui):
     from PySide6.QtWidgets import QTextBrowser
-    gui.click("Documentation")
+    gui.w.action("User guide").trigger()
+    gui.idle()
     assert "Before any firmware change" in gui.w.findChild(QTextBrowser).toPlainText()
     gui.shot("documentation")
     gui.click("Back")
-    gui.click("Diagnostics")
+    gui.w.action("Diagnostics…").trigger()
+    gui.idle()
     assert "SIMULATED session" in gui.w.advanced.log.toPlainText()
 
 
@@ -161,6 +168,7 @@ def test_complete_installation(gui, unit, lv1):
     gui.click("Install")
     assert unit.restarted and lv1.bundle.exists()
     assert states and not any(a or b for a, b in states), "no cancel and no close while programming"
+    assert all(a.isEnabled() for a in gui.w._busy), "menus are available again after the operation"
     assert "Check that the stagebox starts" in gui.text()
     gui.shot("result")
     gui.click("The stagebox starts normally")
@@ -174,7 +182,7 @@ def test_complete_installation(gui, unit, lv1):
 def test_progress_page(gui):
     gui.open("install-firmware")
     from openstagebox.operations.base import Event
-    gui.op.stack.setCurrentIndex(1)
+    gui.op.show_running()
     gui.op._progress(Event("Writing firmware", 120, 291, True))
     gui.op._toggle_details()
     gui.op.output.appendPlainText("12:00:01 page 0x1078 acknowledged (simulated)")
@@ -251,7 +259,8 @@ def test_advanced(gui, usb, unit, monkeypatch, tmp_path):
     gui.w.refresh()
     gui.idle()
     assert "2 stageboxes connected" in gui.text()
-    gui.click("Advanced options")
+    gui.w.action("Advanced options…").trigger()
+    gui.idle()
     adv = gui.w.advanced
     adv.choice.setCurrentIndex(1)
     adv._select()
@@ -262,7 +271,7 @@ def test_advanced(gui, usb, unit, monkeypatch, tmp_path):
         gui.shot(f"advanced-{i}")
     adv.tabs.setCurrentIndex(1)
     gui.click("Verify embedded files")
-    assert "intact" in gui.w.notice.text()
+    assert "intact" in gui.w.statusBar().currentMessage()
     adv.tabs.setCurrentIndex(adv.tabs.count() - 1)
     gui.click("Copy report")
     out = tmp_path / "r.txt"
@@ -279,7 +288,7 @@ def test_keyboard(gui):
     home.cards["install-firmware"].setFocus()
     QTest.keyClick(home.cards["install-firmware"], Qt.Key_Down)
     gui.idle()
-    assert home.selected == "install-driver"
+    assert home.selected == "restore-factory"
     QTest.keyClick(home.go, Qt.Key_Return)
     gui.idle()
     assert gui.w.pages.currentWidget() is gui.op

@@ -54,6 +54,6 @@ hardware.
 
 ## Ask for help
 
-Use **Diagnostics > Save report** in the Manager. Nothing is sent automatically. The report contains the stagebox
+Use **File > Save diagnostic report** (or **Tools > Diagnostics**) in the Manager. Nothing is sent automatically. The report contains the stagebox
 serial, versions and paths, without your user name. The LV1 driver also writes logs in `%ProgramData%\SD8 Control`.
 Remove serials and network addresses before you publish either of them.

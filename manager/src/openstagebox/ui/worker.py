@@ -23,6 +23,7 @@ class Worker(QObject):
         super().__init__()
         self._pool = ThreadPoolExecutor(1, "openstagebox")
         self._pending = 0
+        self._stopped = False
         self._done.connect(self._deliver)
 
     @property
@@ -30,7 +31,10 @@ class Worker(QObject):
         return self._pending == 0
 
     def submit(self, work, callback) -> None:
-        """Run work() in the background, then callback(value, error) in the interface."""
+        """Run work() in the background, then callback(value, error) in the interface. Ignored once stopped:
+        the window is closing and nothing may start any more."""
+        if self._stopped:
+            return
         self._pending += 1
 
         def job():
@@ -50,4 +54,5 @@ class Worker(QObject):
         callback(value, error)
 
     def stop(self) -> None:
+        self._stopped = True
         self._pool.shutdown(wait=True, cancel_futures=True)

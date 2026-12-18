@@ -4,21 +4,22 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QPlainTextEdit, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from ..diagnostics import report
 from ..platform import paths as paths_mod
 from ..platform import system
-from .widgets import Facts, button, label, row
+from . import theme
+from .widgets import ActionBar, Facts, button, content, label, mono_font, page_layout, row
 
 
 def _tab() -> tuple[QWidget, QVBoxLayout]:
     w = QWidget()
     lay = QVBoxLayout(w)
-    lay.setContentsMargins(14, 12, 14, 12)
-    lay.setSpacing(10)
+    lay.setContentsMargins(0, theme.S3, 0, 0)
+    lay.setSpacing(theme.S2)
     return w, lay
 
 
@@ -27,6 +28,7 @@ def _tree(*columns) -> QTreeWidget:
     t.setHeaderLabels(columns)
     t.setAlternatingRowColors(True)
     t.setRootIsDecorated(False)
+    t.setUniformRowHeights(True)
     return t
 
 
@@ -37,12 +39,11 @@ class AdvancedPage(QWidget):
 
     def __init__(self, services, worker, log_file: Path):
         super().__init__()
-        self.setObjectName("page")
         self.s, self.worker, self.log_file = services, worker, log_file
         self.devices = []
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 10)
-        lay.setSpacing(12)
+        outer = page_layout(self)
+        body, lay = content(spacing=theme.S2)
+        outer.addWidget(body, 1)
         lay.addWidget(label("Advanced options", "title"))
         tabs = self.tabs = QTabWidget()
         lay.addWidget(tabs, 1)
@@ -52,7 +53,7 @@ class AdvancedPage(QWidget):
         self.choice.setAccessibleName("Stagebox to use")
         self.choice.activated.connect(self._select)
         col.addLayout(row(self.choice, button("Scan again", self.rescan.emit), None))
-        self.facts = Facts()
+        self.facts = Facts(key_width=140)
         col.addWidget(self.facts)
         col.addStretch(1)
         tabs.addTab(w, "Stagebox")
@@ -73,12 +74,17 @@ class AdvancedPage(QWidget):
         tree.setRootIsDecorated(True)
         for c, width in enumerate((215, 70, 75)):
             tree.setColumnWidth(c, width)
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            for item in (top, *(top.child(k) for k in range(top.childCount()))):
+                for c in (1, 2, 3):
+                    item.setFont(c, mono_font())
         col.addWidget(tree, 1)
-        col.addWidget(button("Verify embedded files", self._verify), 0, Qt.AlignLeft)
+        col.addWidget(button("Verify embedded files", self.verify), 0, Qt.AlignLeft)
         tabs.addTab(w, "Packages")
 
         w, col = _tab()
-        self.lv1 = Facts()
+        self.lv1 = Facts(key_width=140)
         col.addWidget(self.lv1)
         col.addStretch(1)
         tabs.addTab(w, "LV1")
@@ -100,13 +106,16 @@ class AdvancedPage(QWidget):
 
         w, col = _tab()
         self.log = QPlainTextEdit(readOnly=True, lineWrapMode=QPlainTextEdit.NoWrap)
-        self.log.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.log.setFont(mono_font())
         self.log.setAccessibleName("Log of this session")
         col.addWidget(self.log, 1)
         col.addLayout(row(button("Save report…", self.export), button("Copy report", self.copy),
                           button("Open logs folder", lambda: system.open_folder(services.paths.logs)), None))
         tabs.addTab(w, "Diagnostics")
-        lay.addWidget(button("Back", self.closed.emit, "link"), 0, Qt.AlignHCenter)
+        self.bar = ActionBar()
+        self.bar.say("Read-only information. Nothing here bypasses the checks of an operation.")
+        self.bar.add(button("Back", self.closed.emit))
+        outer.addWidget(self.bar)
         tabs.currentChanged.connect(lambda i: self.refresh())
 
     def refresh(self) -> None:
@@ -134,24 +143,25 @@ class AdvancedPage(QWidget):
             self.choice.setCurrentIndex(keys.index(self.s.selected_key))
         d = next((d for d in self.devices if d.key == self.choice.currentData()), None)
         if not d:
-            self.facts.set([("Connection", error.title if error else "No stagebox in USB update mode")])
+            self.facts.set([("Connection", ("blocked", error.title) if error else ("muted", "No stagebox in USB update mode"))])
             return
         r = d.revision
         self.facts.set([
-            ("USB identifiers", f"{d.raw.vid:04X}:{d.raw.pid:04X}"), ("Product string", d.raw.product or "(empty)"),
-            ("Manufacturer string", d.raw.manufacturer or "(empty)"), ("Serial", d.raw.serial or "(none)"),
-            ("Interface", d.raw.path.decode("utf-8", "replace")), ("Model", d.name),
+            ("USB identifiers", ("mono", f"{d.raw.vid:04X}:{d.raw.pid:04X}")),
+            ("Product string", ("mono", d.raw.product or "(empty)")),
+            ("Manufacturer string", ("mono", d.raw.manufacturer or "(empty)")), ("Serial", ("mono", d.raw.serial or "(none)")),
+            ("Interface", ("mono", d.raw.path.decode("utf-8", "replace"))), ("Model", d.name),
             ("Revision", r.name if r else "Not recognised"),
-            ("FPGA", f"{r.fpga}, IDCODE {r.fpga_idcode:#010x}" if r else "Unknown"),
-            ("Controller firmware", d.controller_version or "Unknown"),
+            ("FPGA", ("mono", f"{r.fpga}, IDCODE {r.fpga_idcode:#010x}") if r else "Unknown"),
+            ("Controller firmware", ("mono", d.controller_version or "Unknown")),
             ("Programming", f"{d.definition.backend}, acknowledged block by block" if d.definition else "None"),
-            ("Support", "Supported" if d.supported else d.problem)])
+            ("Support", ("ok", "Supported") if d.supported else ("blocked", d.problem))])
 
     def show_lv1(self, info, error) -> None:
         if error:
             return self.lv1.set([("Status", error.title), ("Detail", error.detail or error.what)])
         lv1, status, running, problem = info
-        self.lv1.set([("Version", lv1.version), ("Architecture", lv1.architecture or "Unknown"),
+        self.lv1.set([("Version", ("mono", lv1.version)), ("Architecture", lv1.architecture or "Unknown"),
                       ("LV1 folder", str(lv1.folder)), ("Found by", lv1.origin),
                       ("Modules folder", str(lv1.modules_dir)),
                       ("Driver folder", str(lv1.modules_dir / self.s.driver.package.bundle)), ("Driver", status.label),
@@ -162,7 +172,7 @@ class AdvancedPage(QWidget):
         self.s.selected_key = self.choice.currentData()
         self.rescan.emit()
 
-    def _verify(self) -> None:
+    def verify(self) -> None:
         self.worker.submit(self.s.registry.verify_index, lambda bad, e: self.message.emit(
             e.title if e else f"Damaged: {', '.join(bad)}" if bad else "All embedded files are intact."))
 

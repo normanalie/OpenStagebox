@@ -44,8 +44,8 @@ The Manager then shows the SD8. In normal use, always switch the SD8 on **withou
 
 ## Install, update, remove
 
-Select an operation. The Manager checks it at once and shows what is missing. The button stays grey until everything
-is ready. You then see a summary, and nothing is changed before you confirm.
+Select an operation. The Manager runs its preflight checks at once: each one reads Pending, Checking, Passed,
+Warning or Failed. The button at the bottom right stays grey until everything is ready, and the line beside it says why. You then see a summary, and nothing is changed before you confirm.
 
 - **Install OpenStagebox firmware**: installs or updates the SD8. Tick **Also install the Waves LV1 I/O driver** on the
   next page to do both at once. If either check fails, nothing is started.
