@@ -7,6 +7,7 @@ Versions of the three components are independent. Dates are build dates.
 - Firmware 1.1.1, build 73cb996: clock master hand-over, configuration switch without audio gap, requests accepted
   from a controller that did not claim the SD8, beacons stamped by the gateware. Still announces 1.1.1 to LV1.
   Embedded in the Manager in place of the build of 2026-12-14.
+- LV1 driver 1.1.1.0: module version aligned with firmware 1.1.1; otherwise the same DLL as 1.0.1.1 (2 bytes differ).
 - LV1 driver 1.0.1.1: the Behringer front panel picture, AES50 tagged "SoundGrid". The sources give back the exact files
   that LV1 loaded.
 - Manager 0.9.0: shows the same tagged picture of the SD8 on its home page.

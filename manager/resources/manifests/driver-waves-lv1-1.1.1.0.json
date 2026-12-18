@@ -1,8 +1,8 @@
 {
   "kind": "driver",
-  "id": "openstagebox-lv1-sd8-1.0.1.1",
+  "id": "openstagebox-lv1-sd8-1.1.1.0",
   "name": "SD8 Control for Waves LV1",
-  "version": "1.0.1.1",
+  "version": "1.1.1.0",
   "host": "waves-lv1",
   "platform": "windows",
   "architecture": "x64",
@@ -24,27 +24,27 @@
   "minimum_manager_version": "0.9.0",
   "build": {
     "name": "SD8 Control",
-    "commit": "a9b2362",
-    "date": "2026-12-14"
+    "commit": "c7832c6",
+    "date": "2026-12-18"
   },
   "compatible_firmware": [
     "1.1.1"
   ],
   "redistribution": "OpenStagebox module. Its panel and icon use the Behringer SD8 front panel picture. Contains no Waves file.",
-  "validation": "Same bytes as the module loaded by LV1 16.5.267.371 on Windows 11 on 2026-12-14 with firmware 1.1.1 (attachment, gain, 48 V, clock at 44.1 and 48 kHz). Rebuilt from these sources on 2026-12-18: every file has the SHA-256 listed here.",
+  "validation": "Version 1.1.1.0 differs from 1.0.1.1 only by its module version: 2 bytes of the DLL and IOM_VERSION. 1.0.1.1 was loaded by LV1 16.5.267.371 on Windows 11 (attachment, gain, 48 V, clock at 44.1 and 48 kHz, sharing between two LV1 systems with firmware build 73cb996). 1.1.1.0 has not been loaded by LV1 yet.",
   "limitations": [
     "Windows x64 only.",
     "At 88.2 and 96 kHz, LV1 is not told that the SD8 has no audio."
   ],
   "files": {
     "Contents/Resources/APPINFO/AppInfoSD8.yaml": "a39a74def2daa2ab2e48d9607a1228be893751abaf9c3f5e25c6a6627e311549",
-    "Contents/Resources/IOM_VERSION/1000": "2f0c4de8bfff339136867456e3d92e24ced4add3f7e976bd38997c5319302819",
+    "Contents/Resources/IOM_VERSION/1000": "5156ba048d1c7365bd0658fde180ec24f43a9eb2c194088396bc4816b42ec506",
     "Contents/Resources/PNG_/sd8_inventory_icon.png": "4f56aa1bdb615b9705b6dd59b0f0c4c0eaac6c37c60a9d7fcf815806b5a88f4b",
     "Contents/Resources/Presets/DefaultPreset.xml": "8cf25b1451d2a8a05fcb5ed082108728d45d88da96d16fdd5232a316d2d2589e",
     "Contents/Resources/REFLASH/IOBoxSendDelay.xml": "df26de172ab97321c03561dd76dee46680ad3ea40fea3187df9113db193c02f1",
     "Contents/Resources/VDID/1000": "d44a494818328cdc4284031d52517f5964b8d8732be363528b12be428ee2c493",
     "Contents/Resources/extensions.txt": "d41ba9d4d9fe3b1429abd83b6a47824a6da95012e9d261dc8fdcf4daf22daa87",
     "Contents/Wfis/SD8.wfi": "0a59489efd0ac4332ef6977b23e0edc59714a59eeb641118d3e1c2fab54c7ffb",
-    "Contents/Win64/SD8 Control.dll": "3d44bf08d2398f52958cc6a52e8e5d1eac7c1b625b19a85ad8ccacb8028c2310"
+    "Contents/Win64/SD8 Control.dll": "a8f75a1393f0108b0d6f9aa91e52efc7bddd5c8cd2b6722c0a69309618df5b0c"
   }
 }

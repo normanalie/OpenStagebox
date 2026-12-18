@@ -25,8 +25,8 @@ Test on Windows:
 .\render_panel.exe panel.bmp
 ```
 
-**Status.** Version 1.0.1.1 was loaded by LV1 16.5.267.371, the only version tried: attachment, gain, 48 V and clock
-work at 44.1 and 48 kHz. `make bundle` gives back the exact files that LV1 loaded (same SHA-256), with the Behringer
+**Status.** Version 1.1.1.0 differs from 1.0.1.1 only by its module version and has not been loaded by LV1 yet. Version 1.0.1.1 was loaded by LV1 16.5.267.371: attachment, gain, 48 V and clock
+work at 44.1 and 48 kHz. Before the version change, `make bundle` gave back the exact files that LV1 loaded, with the Behringer
 front panel picture: the panel masks AES50 lamp B and tags "SoundGrid" over "AES50". At 88.2 and 96 kHz there is no audio and LV1 gives no warning.
 
 More: [integration](../../docs/integrations/waves-lv1/index.md) ·

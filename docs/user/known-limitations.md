@@ -1,6 +1,6 @@
 # Known limitations
 
-Firmware 1.1.1, LV1 driver 1.0.1.1, OpenStagebox Manager 0.9.0. All are pre-releases.
+Firmware 1.1.1, LV1 driver 1.1.1.0, OpenStagebox Manager 0.9.0. All are pre-releases.
 
 ## Audio and clock
 
