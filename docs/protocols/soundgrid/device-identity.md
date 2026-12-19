@@ -1,7 +1,7 @@
 # Device identity
 
 A SoundGrid controller picks the I/O module that handles a device from two numbers in the firmware reply: **vendor**
-and **device**. OpenStagebox contains two identities in one firmware image and selects one at power-on.
+and **device**. OpenStagebox contains two identities in one firmware image and selects one at power-on. The S16 target uses other identities: see [S16 target](#s16-target-stg-1608-identity).
 
 | | SD8 identity | IOX identity |
 |---|---|---|
@@ -89,3 +89,47 @@ version must never change: LV1 reports an incompatible device otherwise. **Verif
 
 Outputs: SD8 XLR 1 to 6 are IOX line outputs 1 to 6. XLR 7 and 8 are the left and right channels of IOX headphone 1.
 IOX inputs 9 to 12 are silent.
+
+## S16 target: STG-1608 identity
+
+The S16 target ([`firmware/targets/s16`](../../../firmware/targets/s16/README.md)) has no SD8 identity. It presents
+itself as a SoundStudio STG-1608, whose LV1 module ships with LV1, or as the IOX. Nothing in this section was
+tried with LV1 yet: it is **Inferred** from what the STG module expects, and **Simulated** in the host tests.
+
+| | STG-1608 identity |
+|---|---|
+| Output range written by the S16 controller in `0x0E` | **A1-8** (A17-24: IOX identity, A9-16: error) |
+| Vendor / device | 14 / 2 |
+| Shown by LV1 as | SoundStudio STG 1608 |
+| Channels announced | 18 in (16 microphone inputs, AES left and right), 12 out (8 line outputs, headphone left and right, AES left and right) |
+| Gain | 0 to 60 dB in 1 dB steps in LV1; rounded to the S16 steps (2.5 dB), limited to 45 dB |
+| Control path | properties `0x33` (controller chip) and `0x34` (FPGA) |
+| Version announced | 1.17.31, the version of the firmware file LV1 ships for this model |
+| Presence name | `STG 1608 ` (with the trailing space) |
+| Third byte of the MAC address | `0x47` |
+
+Identity words 0, 1, 4, 5 and 8, the first version field and the presence name follow the IOX (**Inferred**). The
+service list is the IOX one, with service 6.
+
+Property `0x34`, sub-command in the flags field:
+
+| Sub-command | Request | Firmware |
+|---|---|---|
+| 1 | no data | gateway version, u32 = 1. Any other value makes LV1 ask again or reject the device |
+| 4 | 16 bytes | meters, 512 bytes: 16-byte header, then one u32 peak per channel, inputs 0-17, outputs from 18 (layout **Inferred**) |
+| 6 | 16 bytes, clock fallback table | returned unchanged |
+| 7 | 4 bytes, MIDI thru | returned unchanged |
+
+Property `0x33` carries a 52-byte frame: `03`, command, 24 pairs (`02`, data), `02`, checksum (8-bit sum of the
+odd-position bytes 1 to 49). LV1 checks the checksum; for every command except the reads (4, 5 and 6) it expects the
+reply to be the request itself.
+
+| Command | Content | Firmware |
+|---|---|---|
+| 5 | board information | hardware version 1 (data 0-3), controller version 48 (data 4-5, the version LV1 ships, so no update is proposed), protocol versions 1 and 1 (data 6 and 7; data 7 must be 1 or LV1 marks the device bad), rest 0 |
+| 7 | gain: data 0 = hardware channel (inputs 1-16 are 8 to 23), data 1 = gain in dB | applied, then returned |
+| 8 | 48 V: data 0 = hardware channel, data 1 = 1 for on | applied, then returned |
+| others | headroom, temperature and so on | returned unchanged, no effect |
+
+Outputs: S16 XLR 1 to 8 are STG line outputs 1 to 8. STG inputs 17 and 18 (AES) are silent; the headphone and AES
+outputs are not played.

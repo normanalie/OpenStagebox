@@ -1,8 +1,10 @@
 # OpenStagebox firmware for the Behringer S16 (bring-up, not validated)
 
 > [!WARNING]
-> **Never loaded on a real S16.** Everything below is **Simulated** or compiled only. This is the first bring-up
-> step ("network only"), not a usable firmware. Do not write it to the S16's flash.
+> **This image was never loaded on a real S16.** An earlier bring-up image of this target (SD8 identity, 8 inputs)
+> ran on one S16 as clock slave, loaded over JTAG: audio in both directions, gain and 48 V (**Hardware**, for that
+> earlier file only). The 16 inputs, the STG-1608 identity and the clock stream of the master described below are
+> **Simulated** and compiled only. Load over JTAG only; do not write it to the S16's flash.
 
 FPGA image for the S16 revision with a Xilinx XC3S1400A-4FT256 (the same FPGA as the SD8 revision A). The S16's
 original controller (firmware 3.1) stays in place, as on the SD8: the gateware answers its register bus, and the
@@ -24,7 +26,8 @@ real S16), **Inferred**, **Unknown**.
 | In its slave modes the controller sends the same PLL bytes as the SD8 (x512 of the word clock, so R9 = 512 x Fs) | Inferred, R9 never measured in that mode |
 | The controller talks to the input and output boards over a 38,400 baud serial line (P11); copying it unchanged to C6 (input boards) and L2 (output board) is enough for the boards | Verified |
 | Input boards acknowledge on A7; L1 is driven by a gate on the output board and must **never** be an FPGA output | Verified (A7), from wiring (L1) |
-| ADC line B6 carries IN 1-8, A6 carries IN 9-16; IN 1 is in TDM slot 7, IN 8 in slot 0 | Verified |
+| ADC line B6 carries IN 1-8, A6 carries IN 9-16; IN 1 is in TDM slot 7, IN 8 in slot 0 | Verified (B6); A6 Inferred, same layout assumed (IN 9 in slot 7) |
+| The controller takes 16 gain bytes in the type 1 message (bits 6:0 step 0-19, bit 7 = 48 V), input 1 first | Inferred; the first 8 Verified |
 | C7 and N3 are reset lines of the boards' microcontrollers, held high by the original image while running | Verified (level), Inferred (function) |
 | E4, N4, R2: role unknown | Unknown, left as inputs |
 
@@ -38,16 +41,27 @@ real S16), **Inferred**, **Unknown**.
 | Word clock to the PLL | P8 | as on the SD8 |
 | Converter clocks | C4, A5, C5 (ADC); K3, K1, L3 (DAC) | MCLK = BCLK = 256 x Fs, one BCLK-wide FS per 256 BCLK; each set from its own IOB flip-flops |
 | PLL ratio | | measured continuously against the word clock: BCLK = R9 / 4 at 1024 x Fs, R9 / 2 at 512 x Fs (JTAG register 0 bits 6:5 can force it) |
-| ADC data | B6 (input, pull-down) | 8 inputs, IN 1-8, slots put back in input order. A6 is not read yet |
+| ADC data | B6, A6 (inputs, pull-down) | 16 inputs: B6 = IN 1-8, A6 = IN 9-16, slots put back in input order (input k of a line = slot 7 - k) |
 | DAC data | M3 | 8 outputs, slot k = output k + 1 (**order not verified** on an S16) |
 | Serial line to the boards | P11 in; C6, L2 out | combinational copy, logged (256 bytes) and readable over JTAG |
 | Board returns | A7, L1 in, pull-up; T12 out | `A7 AND L1` sent back to the controller, which does not listen to it |
 | Board resets | C7 (16 mA), N3 (12 mA) | follow bit 28 of register `0x0E`, set by the controller 250 ms before its board initialisation frames; low before that |
 | Everything else | | input with pull-down (BitGen `UnusedPin:Pulldown`) |
 
-The processor program is the SD8 target's, unchanged: same network identities (SD8 or DiGiGrid IOX, chosen from bits
-15:14 of register `0x0E`), 8 x 8 channels, same gain messages to the controller. The S16 has 16 preamplifiers; only
-the first 8 can be set from the host.
+The processor program started as the SD8 target's. Differences:
+
+- **Identities**: SoundStudio **STG-1608** (vendor 14, device 2, 18 inputs and 12 outputs) when the controller
+  writes the output range A1-8 in bits 15:14 of register `0x0E`, DiGiGrid IOX (12 inputs, 10 outputs) for A17-24,
+  error for A9-16. The SD8 identity and its `0x53` tunnel are not in this image. Which front panel mode of the S16
+  gives which output range is **Unknown**: the earlier image ran on the mode that gives A1-8. See
+  [STG-1608 identity](../../../docs/protocols/soundgrid/device-identity.md#s16-target-stg-1608-identity).
+- **16 preamplifiers**: gain and 48 V for IN 1-16 in the type 1 message. STG gain arrives in dB (0 to 60) and is
+  rounded to the nearest step of the S16 (-2.5 to 45 dB in 2.5 dB steps), limited to 45 dB.
+- **Audio**: 16 inputs, 8 outputs; up to 8 channels per transmitted stream, 2 streams each way announced. STG
+  inputs 17-18 (AES) are silent; STG outputs 1-8 are XLR 1-8; headphone (outputs 9-10) and AES (11-12) are
+  announced but not played (see below).
+- **Clock stream**: as clock master, the controller asks for a transmitted stream with no channel towards its
+  server. It is accepted and sent as header-only packets padded to 60 bytes, at sample rate / packet size.
 
 The JTAG status chain (USER1) is 15,360 bits long. Its first 13,312 bits have the layout of the SD8 target, so
 `tools/diagnostics/sd8_read.py` reads them, except bit 45, which is the PLL ratio in use (1 = R9 / 4) instead of the
@@ -63,10 +77,15 @@ this is why the divider is chosen by measurement rather than fixed.
 
 ## Not done in this step
 
-- 16 inputs: second ADC line A6, a 16-channel audio block and an S16 identity (16 x 8). The `IDENTITY=IONIC16`
-  build option is reserved and stops the build until that identity is defined.
-- Preamplifier messages for inputs 9 to 16.
-- Headphone, ADAT, meter display outputs; reading the boards' acknowledgements in the firmware.
+- Headphone output: no FPGA line is known to feed the S16 headphone amplifier (the second DAC data ball M1 is a
+  candidate, never checked). The STG headphone channels are announced and dropped.
+- AES inputs and outputs of the STG identity: the S16 has none; they stay silent.
+- ADAT, meter display outputs; reading the boards' acknowledgements in the firmware.
+- STG commands without an S16 equivalent are answered by echo and ignored: line output headroom (command 3),
+  MIDI thru, Mic/Line (a gain of 0 dB is applied in Line position). The temperature read (command 6) returns the
+  request.
+- STG meters: same layout as the IOX ones (16-byte header, one u32 per channel, outputs after the 18 inputs), not
+  checked against a real STG.
 - Manager and USB programming: no update file is produced for the S16, and the Manager does not accept it.
 - A local front-panel gain change is overwritten by the next message from the host.
 
@@ -86,33 +105,41 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 
 | Test | What it checks (**Simulated**) |
 |---|---|
-| `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC and DAC data, mid-slot reading, forced ratio |
+| `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data, mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
-| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `sd8-512`) |
-| others | identical to the SD8 target: control plane, processor, Ethernet, audio block |
+| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build |
+| `test-audio` | 16 inputs (both lines), 5-bit channel codes with silence, peaks of 16 inputs and 8 outputs, a stream with no channel (60-byte packets at the stream's rate) |
+| `test-sg` | control plane against the reference model with the D, IOX and STG identities; STG: firmware reply, 18 x 12 capabilities, presence name, `0x34` version and echoes, meters, `0x33` board information, settings echoed and applied to the preamplifiers |
+| `test-preamp`, `test-audioprog` | 16 gain bytes; channel codes and the clock stream (no channel) in the audio registers |
+| others | identical to the SD8 target: processor, Ethernet, register bus |
 
-## Proposed first test on the S16
+### Resources (ISE 14.7, sources of commit 85e8bd4)
+
+| Item | Value |
+|---|---|
+| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2) |
+| Slices, flip-flops | 6,885 of 11,264; 7,257 of 22,528 |
+| 100 MHz domain | 9.877 ns for 10 ns (0.123 ns margin); 0.005 ns was missing before the transmitter change of d9459da |
+| Processor program | 19,590 of 20,480 bytes |
+| Outputs | 26, as in the earlier image; A6 is a new input; L1 and A7 stay inputs |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only |
+
+## Proposed test of this image
 
 Only with the owner's explicit agreement, given for this load. Nothing is written to the flash: switching the S16
-off brings the original image back.
+off brings the original image back. Load `top.svf` over JTAG as for the earlier image, S16 running, then:
 
-1. Preparation: S16 off, **both board ribbon cables disconnected** (input boards and output board), nothing
-   connected to the outputs, no phantom power. Network port A connected to a switch with a SoundGrid host.
-   JTAG adapter on the FPGA JTAG header, at 100 kHz.
-2. Power the S16 on normally (not in update mode); wait until the front panel is running.
-3. Load `top.svf` into the FPGA over JTAG (volatile configuration). The FPGA is unconfigured during the transfer:
-   PHY reset, PLL port and converter clocks float for that time.
-4. Read the status with `tools/diagnostics/sd8_read.py`. Expected: signature, DCM locked, processor running, link
-   on port A, controller frames counted with 0 malformed, last read of `0x10` returning `0x80030002`, `0x0B = 2`, a
-   mode chosen from `0x0E`, PLL frequency (bit 45: 1 if R9 is at 1024 x Fs, the reported "PLL" value is then twice
-   the sample rate), TDM frames counted, the P11 log holding the controller's board frames.
-5. With the S16 on its internal clock: the host sees the device (SD8 or IOX identity, depending on the front panel
-   mode); clock master only.
-6. Change the S16's clock setting to each of its other values, one at a time, and read the status again (PLL
-   frequency, bit 45, `0x0E`). This answers the open question above before any clock slave test.
-7. Switch the S16 off. Write a report with the exact `.svf` SHA-256, the status reads and what was seen.
-
-Connecting the boards, audio, gain and 48 V are later steps, each with its own test plan.
+1. **Identity, no audio connected.** On the front panel mode that gave the earlier image its SD8 identity (output
+   range A1-8), the host should list a SoundStudio STG 1608 at `02:53:47:xx:xx:xx` (new address: a new device for
+   the host), stable, with no update dialogue and no "bad device" or incompatibility message. Restart the host
+   software first: it reads device properties only at start-up.
+2. **Clock.** As clock slave (as with the earlier image), then as clock master with a fresh session: the server
+   should turn green and receive the master's 60-byte clock packets.
+3. **Audio.** Inputs 1-16 each with a known signal (one input at a time first, to check that IN 9-16 are in order),
+   outputs 1-8. Headphone and AES are not played.
+4. **Gain and 48 V, nothing connected to the inputs.** Gain over its range on inputs 1, 9 and 16, then 48 V on one
+   input.
+5. Write a report with the exact `.svf` SHA-256, the status reads and what was seen.
 
 ## Safety
 
