@@ -5,6 +5,8 @@
  *  - mode : A1-8 = STG-1608 (vendeur 14, appareil 2), A17-24 = IOX, A9-16 = erreur ;
  *    figé au démarrage (fw/mode.c) ; rien n'est émis avant ; adresse MAC tirée du Device DNA ;
  *  - LED des ports A et B : motifs calculés toutes les 50 ms (fw/led.c), écrits dans R_LED ;
+ *  - VU-mètre de façade : crête de l'entrée choisie en façade (bits 24:18 de 0x0E), toutes les
+ *    20 ms (fw/fmeter.c), écrite dans R_FMETER ; les gains réglés en façade restent ignorés ;
  *  - audio : le bloc matériel (rtl/audio/audio.v) est reprogrammé à chaque changement de
  *    configuration en cours, de fréquence ou de rôle d'horloge (fw/audio.c) ;
  *  - préamplis : gains et 48 V reçus du contrôleur sont envoyés au MCU d'origine sous forme de
@@ -19,6 +21,7 @@
  * contrôle, faire son travail périodique, tenir à jour les mots d'état relus par JTAG.
  */
 #include "audio.h"
+#include "fmeter.h"
 #include "hal.h"
 #include "identity.h"
 #include "led.h"
@@ -47,8 +50,26 @@ static void mcu_pause(void) { R_MCU_RUN = 0; run_at = R_MS + 300; if (!run_at) r
 void audio_hw(unsigned n, uint32_t v) { AUD(n) = v; }
 uint32_t audio_ms(void) { return R_MS; }
 uint32_t sg_now(void) { return R_ST; }
-/* Crêtes : entrées 0 à 15 aux registres 16 à 31, sorties 0 à 7 aux registres 8 à 15. */
-uint32_t sg_meter(unsigned ch) { return AUD(ch < SG_NIN ? 16 + ch : ch - 8) & 0xffffff; }
+/* Crêtes : entrées 0 à 15 aux registres 16 à 31, sorties 0 à 7 aux registres 8 à 15. Une lecture
+ * remet la crête à zéro : celle que lit le VU-mètre de façade est gardée dans fm_keep pour LV1. */
+static uint32_t fm_keep[SG_NIN];
+uint32_t sg_meter(unsigned ch)
+{
+    if (ch >= SG_NIN) return AUD(ch - 8) & 0xffffff;
+    return fmeter_share(&fm_keep[ch], AUD(16 + ch) & 0xffffff, 1);
+}
+
+/* VU-mètre de façade, tous les FM_TICK_MS : crête de l'entrée choisie en façade (fw/fmeter.c). */
+static void front_tick(uint32_t ms)
+{
+    static uint32_t next;
+    static struct fmeter fm;
+    if ((int32_t)(ms - next) < 0) return;
+    next = ms + FM_TICK_MS;
+    unsigned ch = fmeter_channel(R_MCU_CTRL);
+    uint32_t p = ch < SG_NIN ? fmeter_share(&fm_keep[ch], AUD(16 + ch) & 0xffffff, 0) : 0;
+    R_FMETER = fmeter_step(&fm, p);
+}
 static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
 void sg_preamp_changed(void) { pre_dirty = 1; }
 void sg_dna(uint8_t out[8])
@@ -266,6 +287,7 @@ int main(void)
         jtag_preamp();
         preamp_send();
         led_tick(ms, links);
+        front_tick(ms);
         status_words(links);
     }
 }

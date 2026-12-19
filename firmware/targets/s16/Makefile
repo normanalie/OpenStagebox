@@ -16,7 +16,7 @@ help:
 	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
 	@echo "make test-adda       converter link: clocks from a PLL at 1024 or 512 x Fs, ADC and DAC data"
 	@echo "make test-mcu        register bus: version 0x80030002, mailbox, PLL routing with 0x0B = 2"
-	@echo "make test-fmeter     front-panel meter: 74HC595 model, 1 ms period, polarity, bit order, JTAG pattern"
+	@echo "make test-fmeter     front-panel meter: channel, thresholds, fall-back, peak sharing; 74HC595 bench"
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
@@ -82,7 +82,9 @@ test-mcu:
 	@grep -q '^OK' $(B)/mcu/tb.log
 
 test-fmeter:
-	@mkdir -p $(B)/fmeter
+	@mkdir -p $(B)/fmeter $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/fmetertest tests/host/fmetertest.c fw/fmeter.c
+	$(PYTHON) tests/host/test_fmeter.py $(B)/host/fmetertest
 	iverilog -g2005 -o $(B)/fmeter/tb.vvp sim/tb_front_meter.v rtl/front_meter.v
 	cd $(B)/fmeter && vvp -n tb.vvp | tee tb.log
 	@grep -q '^OK' $(B)/fmeter/tb.log
