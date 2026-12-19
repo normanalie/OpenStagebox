@@ -29,7 +29,7 @@ real S16), **Inferred**, **Unknown**.
 | ADC line B6 carries IN 1-8, A6 carries IN 9-16; IN 1 is in TDM slot 7, IN 8 in slot 0 | Verified (B6); A6 Inferred, same layout assumed (IN 9 in slot 7) |
 | The controller takes 16 gain bytes in the type 1 message (bits 6:0 step 0-19, bit 7 = 48 V), input 1 first | Inferred; the first 8 Verified |
 | C7 and N3 are reset lines of the boards' microcontrollers, held high by the original image while running | Verified (level), Inferred (function) |
-| The front-panel level meter is a bar of 8 LEDs behind one 74HC595 driven by the FPGA only: A4 data, B4 shift clock, A3 latch; Q0 = CLIP, Q1 = -3, Q2 = -6, Q3 = -9, Q4 = -12, Q5 = -18, Q6 = -30, Q7 = SIG; its output enable is already active | Inferred (board wiring and original image); LED polarity **Unknown** |
+| The front-panel level meter is a bar of 8 LEDs behind one 74HC595 driven by the FPGA only: A4 data, B4 shift clock, A3 latch; Q0 = CLIP, Q1 = -3, Q2 = -6, Q3 = -9, Q4 = -12, Q5 = -18, Q6 = -30, Q7 = SIG; its output enable is already active | Inferred (board wiring and original image); LED polarity and order **Measured** on a S16 (forced patterns) |
 | The controller writes the input selected on the front panel in bits 24:18 of register `0x0E` (0-15 = IN 1-16, 16 and above = AES50 channels) and sets bit 17 in headphone pair mode | Inferred; `0xFA000000` with IN 1 selected Verified |
 | E4, N4, R2: role unknown | Unknown, left as inputs |
 
@@ -92,7 +92,7 @@ bit k = Qk, 1 = LED lit). [`rtl/front_meter.v`](rtl/front_meter.v) sends it to t
 | Thresholds, absolute 24-bit peak | SIG -50, -30, -18, -12, -9, -6, -3 dBFS, CLIP -0.5 dBFS; lit at or above |
 | Fall-back | level held 100 ms, then one LED less every 60 ms; CLIP held 1 s |
 | Peaks sent to the host | unchanged: a peak read by the front panel is kept until the host's next meter read |
-| LED polarity | assumed **active low** (LED lit by a 0 on its Q output); the board drawing contradicts itself |
+| LED polarity | **active high** (LED lit by a 1 on its Q output), checked on a S16: the forced CLIP-only pattern lit every LED but CLIP with the first guess; order Q0 = CLIP to Q7 = SIG confirmed |
 
 Front-panel gain and 48 V requests (type 2 messages that the controller leaves in its transmit mailbox) stay
 ignored: with the STG-1608 identity the host cannot be told about them and would overwrite them.
@@ -107,7 +107,7 @@ controller.
 |---|---|
 | 7:0 | forced pattern, same logic as `R_FMETER` (bit k = Qk, 1 = lit) |
 | 8 | 1: show the forced pattern instead of the processor's |
-| 9 | 1: invert the polarity (LEDs active high) |
+| 9 | 1: invert the polarity (LEDs active low) |
 | 10 | 1: reverse the bit order (Q0 <-> Q7) |
 
 ```sh
@@ -115,7 +115,7 @@ python3 tools/diagnostics/sd8_poke.py 3 0x101   # force CLIP only (Q0)
 python3 tools/diagnostics/sd8_poke.py 3 0x180   # force SIG only (Q7)
 python3 tools/diagnostics/sd8_poke.py 3 0x1FF   # force all 8 LEDs
 python3 tools/diagnostics/sd8_poke.py 3 0x100   # force none
-python3 tools/diagnostics/sd8_poke.py 3 0x200   # live meter, polarity inverted
+python3 tools/diagnostics/sd8_poke.py 3 0x200   # live meter, polarity inverted (active low)
 python3 tools/diagnostics/sd8_poke.py 3 0x600   # live meter, polarity inverted and order reversed
 python3 tools/diagnostics/sd8_poke.py 3 0       # back to the defaults
 ```
@@ -138,7 +138,7 @@ Once known, the right setting becomes the default in `rtl/front_meter.v` (parame
 - Manager and USB programming: no update file is produced for the S16, and the Manager does not accept it.
 - Front-panel gain and 48 V changes: ignored on purpose (see [Front-panel meter](#front-panel-meter)); the
   front panel shows the host's settings.
-- Front-panel meter: thresholds, fall-back and LED polarity are provisional; AES50 channels are not metered.
+- Front-panel meter: thresholds and fall-back are provisional (they looked consistent on a first hardware check); AES50 channels are not metered.
 
 ## Commands
 

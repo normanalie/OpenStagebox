@@ -254,8 +254,8 @@ def check_s16(d, sc, v):
             ('resets des deux cartes identiques', r['reset'][2] == '0'),
             ('A7 & L1 vers T12', r['rx'] == ['0']),
             ('P11 recopiée sur C6 et L2', r['tx'][0] == '0'),
-            ('VU-mètre : 2 envois en 2 ms, entrées muettes = barre éteinte (actif bas : Q = ff)',
-             r['meter'] == ['ff', '00', '2'])]
+            ('VU-mètre : 2 envois en 2 ms, entrées muettes = barre éteinte (actif haut : Q = 00)',
+             r['meter'] == ['00', '00', '2'])]
     if mcu:
         want += [('version lue par le MCU : 80030002', r['version'] == ['80030002']),
                  ('PLL : octets de 0x0B = 2 seulement, rien hors sélection',

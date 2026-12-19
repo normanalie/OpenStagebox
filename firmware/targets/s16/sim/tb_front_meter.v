@@ -43,11 +43,11 @@ module tb_front_meter;
         // au repos avant le premier envoi : verrou haut, horloge basse
         #10;
         if (cs !== 1'b1 || sck !== 1'b0) begin $display("ERREUR : repos"); errors = errors + 1; end
-        // INVERT = 1 par défaut : LED allumée = 0 électrique
-        pattern = 8'h00; expect(8'hFF, "motif 00, actif bas");
-        pattern = 8'h01; expect(8'hFE, "motif 01 (CLIP), actif bas");
-        pattern = 8'h80; expect(8'h7F, "motif 80 (SIG), actif bas");
-        pattern = 8'hA5; expect(8'h5A, "motif A5, actif bas");
+        // INVERT = 0 par défaut : LED allumée = 1 électrique (relevé sur carte)
+        pattern = 8'h00; expect(8'h00, "motif 00, actif haut");
+        pattern = 8'h01; expect(8'h01, "motif 01 (CLIP), actif haut");
+        pattern = 8'h80; expect(8'h80, "motif 80 (SIG), actif haut");
+        pattern = 8'hA5; expect(8'hA5, "motif A5, actif haut");
         // cadence : 1 ms entre deux verrous, horloge à 1 MHz
         if (t_rclk - t_prev < 999999 || t_rclk - t_prev > 1000001) begin
             $display("ERREUR : période %0t", t_rclk - t_prev); errors = errors + 1;
@@ -55,16 +55,16 @@ module tb_front_meter;
         if (per_sck < 999 || per_sck > 1001) begin
             $display("ERREUR : SCK %0t ns", per_sck); errors = errors + 1;
         end else $display("ok SCK 1 MHz");
-        // polarité inversée par JTAG : actif haut
-        ctl = 11'h200; pattern = 8'hA5; expect(8'hA5, "bit 9, actif haut");
-        pattern = 8'h01; expect(8'h01, "bit 9, CLIP actif haut");
+        // polarité inversée par JTAG : actif bas
+        ctl = 11'h200; pattern = 8'hA5; expect(8'h5A, "bit 9, actif bas");
+        pattern = 8'h01; expect(8'hFE, "bit 9, CLIP actif bas");
         // ordre inversé
-        ctl = 11'h600; pattern = 8'h01; expect(8'h80, "bits 9 et 10, Q0 <-> Q7");
-        pattern = 8'h0E; expect(8'h70, "bits 9 et 10, 0E");
+        ctl = 11'h400; pattern = 8'h01; expect(8'h80, "bit 10, Q0 <-> Q7");
+        pattern = 8'h0E; expect(8'h70, "bit 10, 0E");
         // forçage prioritaire sur le motif du firmware
-        ctl = 11'h103; pattern = 8'hF0; expect(8'hFC, "forcage 03, actif bas");
-        ctl = 11'h3C3; expect(8'hC3, "forcage C3, actif haut");
-        ctl = 11'h001; pattern = 8'h18; expect(8'hE7, "sans forcage, motif du firmware");
+        ctl = 11'h103; pattern = 8'hF0; expect(8'h03, "forcage 03, actif haut");
+        ctl = 11'h3C3; expect(8'h3C, "forcage C3, actif bas");
+        ctl = 11'h001; pattern = 8'h18; expect(8'h18, "sans forcage, motif du firmware");
         if (errors == 0) $display("OK front_meter, %0d envois", nrclk);
         else $display("ECHEC front_meter, %0d erreurs", errors);
         $finish;

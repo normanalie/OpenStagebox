@@ -9,8 +9,8 @@
 //
 // `pattern` est écrit par le firmware en logique « 1 = LED allumée », bit k = sortie Qk du 595
 // (Q0 = CLIP, Q7 = SIG d'après le schéma de la façade). La polarité réelle des LED n'est pas
-// connue (le schéma se contredit) : INVERT = 1 suppose des LED allumées par un 0 (cathode côté
-// 595). `ctl`, écrit par JTAG, permet de tout régler sans recompiler :
+// était pas connue (le schéma se contredit) ; sur le S16, le 2026-12-19, les LED s'allument sur un 1
+// (motif CLIP seul vu inversé avec INVERT = 1) : INVERT = 0 par défaut. `ctl`, écrit par JTAG, permet de tout régler sans recompiler :
 //   bits 7:0  motif forcé (même logique que `pattern`), pris à la place de `pattern` si bit 8 ;
 //   bit 8     forçage du motif ;
 //   bit 9     polarité inversée par rapport à INVERT ;
@@ -18,7 +18,7 @@
 module front_meter #(
     parameter PERIOD = 16000,            // cycles entre deux envois (1 ms à 16 MHz)
     parameter HALF = 8,                  // cycles par demi-période de l'horloge (1 MHz à 16 MHz)
-    parameter INVERT = 1)(               // 1 : LED allumée par un 0 sur sa sortie Q
+    parameter INVERT = 0)(               // 0 : LED allumée par un 1 sur sa sortie Q (relevé sur carte)
     input clk,
     input [7:0] pattern,
     input [10:0] ctl,
