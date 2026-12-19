@@ -3,8 +3,8 @@
 > [!WARNING]
 > **This image was never loaded on a real S16.** An earlier bring-up image of this target (SD8 identity, 8 inputs)
 > ran on one S16 as clock slave, loaded over JTAG: audio in both directions, gain and 48 V (**Hardware**, for that
-> earlier file only). The 16 inputs, the STG-1608 identity, the clock stream of the master and the front-panel
-> meter described below are **Simulated** and compiled only. Load over JTAG only; do not write it to the S16's flash.
+> earlier file only). The 16 inputs, the STG-1608 identity, the clock stream of the master, the front-panel
+> meter and the streams of more than 8 channels described below are **Simulated** and compiled only. Load over JTAG only; do not write it to the S16's flash.
 
 FPGA image for the S16 revision with a Xilinx XC3S1400A-4FT256 (the same FPGA as the SD8 revision A). The S16's
 original controller (firmware 3.1) stays in place, as on the SD8: the gateware answers its register bus, and the
@@ -60,12 +60,45 @@ The processor program started as the SD8 target's. Differences:
   [STG-1608 identity](../../../docs/protocols/soundgrid/device-identity.md#s16-target-stg-1608-identity).
 - **16 preamplifiers**: gain and 48 V for IN 1-16 in the type 1 message. STG gain arrives in dB (0 to 60) and is
   rounded to the nearest step of the S16 (-2.5 to 45 dB in 2.5 dB steps), limited to 45 dB.
-- **Audio**: 16 inputs, 8 outputs; up to 8 channels per transmitted stream, 2 streams each way announced. STG
-  inputs 17-18 (AES) are silent; STG outputs 1-8 are XLR 1-8; headphone (outputs 9-10) and AES (11-12) are
-  announced but not played (see below).
+- **Audio**: 16 inputs, 8 outputs; 2 streams each way announced, up to 18 channels per transmitted stream and 16
+  per received stream (see [Stream limits](#stream-limits)). STG inputs 17-18 (AES) are silent; STG outputs 1-8 are
+  XLR 1-8; headphone (outputs 9-10) and AES (11-12) are announced but not played (see below).
 - **Front-panel meter**: the bar shows the peak of the input selected on the front panel (see below).
 - **Clock stream**: as clock master, the controller asks for a transmitted stream with no channel towards its
   server. It is accepted and sent as header-only packets padded to 60 bytes, at sample rate / packet size.
+
+### Stream limits
+
+LV1 fills each stream up to the Ethernet payload: with IN 1-16 patched to the server at 32 samples per packet it
+sent two transmitted streams, 11 channels (inputs 0 to 10, 48 + 11 x 32 x 4 = 1,456 bytes) and 1 channel (input 11)
+(**Verified** on a S16, 2026-12-19, with the earlier rule of 8 channels per stream, which refused the first one: IN 9-16
+had no sound and the server showed an error). At 16 samples it can put up to 22 channels in a stream, at 8 up to 45.
+
+| Direction | Accepted (`fw/sg.c`, `tx_accepted`, `rx_accepted`) |
+|---|---|
+| Transmitted | 2 streams (`SG_MAX_TX`); the first two accepted take up to 18 channels each (`SG_MAX_CH`), a third or fourth (test images only) up to 8; 0 channels = clock stream |
+| Received | 2 streams (`SG_MAX_RX`), up to 16 channels each (`SG_MAX_RX_CH`, positions of the reception map); only the channels routed to STG outputs 1-8 reach the DAC |
+| Both | 8, 16 or 32 samples per packet, and 48 + 4 x channels x samples <= 1,500 bytes (`SG_MTU`): 11 channels at 32, 18 at 16 or 8 |
+
+Any other stream gets `0x27` in the reply to `stream.set_config` and is not programmed. Examples: 11 + 1 or 11 + 7
+channels at 32 samples, 16 + 2 or 18 + 18 at 16 are accepted; 12 channels at 32 (1,584 bytes), or 19 channels at any
+size, are refused. How LV1 splits 18 inputs at 8 or 16 samples (one stream of 18, or more) is **Unknown**; any split
+into two streams of at most 18 channels is accepted.
+
+Channel codes of the transmitted streams in the audio block (5 bits: 0-15 input, 16 silent; `rtl/audio/audio.v`):
+
+| Register | Content |
+|---|---|
+| 8 to 11 | stream 0 to 3: bit 4 on, channel count in bits 5 and 3:0 (bit 5 = 16) |
+| 14 to 17 | channels 0-7 of streams 0 to 3, bits 3:0 of each code |
+| 19 | bit 4 of the codes of channels 0-7, 8 bits per stream |
+| 20, 21 | channels 8-15 of streams 0 and 1, bits 3:0 |
+| 22 | bit 4 of channels 8-15: bits 7:0 stream 0, 15:8 stream 1 |
+| 23 | channels 16 and 17, full codes: bits 4:0 and 9:5 stream 0, 14:10 and 19:15 stream 1 |
+
+Streams 2 and 3 have no channels 8 and above (silent). At 48 kHz, the two largest packets of one round (11 + 7
+channels at 32 samples, 2,448 bytes with preamble and gap) take about 196 us on the wire, under the 667 us after which
+the transmit buffer overwrites their first sample. Received packets up to 16 channels are stored without a size check.
 
 The JTAG status chain (USER1) is 15,360 bits long. Its first 13,312 bits have the layout of the SD8 target, so
 `tools/diagnostics/sd8_read.py` reads them, except bit 45, which is the PLL ratio in use (1 = R9 / 4) instead of the
@@ -159,22 +192,23 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data, mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
 | `test-fmeter` | front-panel meter: input chosen from `0x0E` (`0xFA000000` = IN 1, `0xFA3C0000` = IN 16, AES50 = off), thresholds at and below each limit, hold and fall-back against an independent model, peak sharing with the host; 74HC595 model: byte received bit for bit, 1 ms period, 1 MHz clock, 8 clock edges per latch, no latch edge while shifting, polarity, bit order, forced pattern |
-| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs |
-| `test-audio` | 16 inputs (both lines), 5-bit channel codes with silence, peaks of 16 inputs and 8 outputs, a stream with no channel (60-byte packets at the stream's rate) |
-| `test-sg` | control plane against the reference model with the D, IOX and STG identities; STG: firmware reply, 18 x 12 capabilities, presence name, `0x34` version and echoes, meters, `0x33` board information, settings echoed and applied to the preamplifiers |
-| `test-preamp`, `test-audioprog` | 16 gain bytes; channel codes and the clock stream (no channel) in the audio registers |
+| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs; in `bascule`, a configuration switch from 8 + 2 to 18 + 2 channels, packets without a gap |
+| `test-audio` | 16 inputs (both lines), 5-bit channel codes with silence, peaks of 16 inputs and 8 outputs, a stream with no channel (60-byte packets at the stream's rate); wide streams (`test-audio-wide`): at 32 samples the 11 + 7 channels LV1 sends with 18 inputs patched, at 8 and 16 samples 12 + 18 channels in mixed order with silent channels and inputs at ranks 16 and 17; every channel bit for bit, length and FCS of each frame; the 12- or 11-channel stream received back, ranks 0-7 to the DAC |
+| `test-sg` | control plane against the reference model with the D, IOX and STG identities; STG: firmware reply, 18 x 12 capabilities, presence name, `0x34` version and echoes, meters, `0x33` board information, settings echoed and applied to the preamplifiers; per-stream results of `set_config` for the configuration seen on a S16 (11 + 1 channels at 32), 16 + 2 at 16, 18 + 18, and `0x27` beyond 18 or 16 channels or 1,500 bytes |
+| `test-preamp`, `test-audioprog` | 16 gain bytes; channel codes and the clock stream (no channel) in the audio registers, streams of 11, 16 and 18 channels (registers 20 to 23), refusals |
+| `test-audioswitch` | configuration switch, including to and from the 11 + 7 channel configuration at 32 samples |
 | others | identical to the SD8 target: processor, Ethernet, register bus |
 
-### Resources (ISE 14.7, sources of commit 7ffa2b1)
+### Resources (ISE 14.7, sources of commit 41281d8)
 
 | Item | Value |
 |---|---|
-| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter |
-| Slices, flip-flops | 6,918 of 11,264; 7,290 of 22,528 |
-| 100 MHz domain | 9.887 ns for 10 ns (0.113 ns margin); all constraints met (PLL domain 14.028 ns for 20 ns) |
-| Processor program | 19,962 of 20,480 bytes |
-| Outputs | 29: the 26 of the earlier image plus A4, B4, A3 (meter); A6 is an input; L1 and A7 stay inputs |
-| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `e34a4af661fa9e389f49e79ee92b8cfc70e866ead667df18d8b40050c236c924` |
+| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter or the wide streams |
+| Slices, flip-flops | 7,033 of 11,264; 7,470 of 22,528 |
+| 100 MHz domain | 9.889 ns for 10 ns (0.111 ns margin, start of an audio packet to the frozen stream settings); all constraints met (PLL domain 13.503 ns for 20 ns) |
+| Processor program | 20,302 of 20,480 bytes |
+| Outputs | 29: the 26 of the earlier image plus A4, B4, A3 (meter); A6 and B6 are inputs; L1 and A7 stay inputs |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `52501515e681b4206cc2328d6e7acc0b4f1629a5c2b5929e77fd688bb6b95c7b` |
 
 ## Proposed test of this image
 
@@ -188,7 +222,10 @@ off brings the original image back. Load `top.svf` over JTAG as for the earlier 
 2. **Clock.** As clock slave (as with the earlier image), then as clock master with a fresh session: the server
    should turn green and receive the master's 60-byte clock packets.
 3. **Audio.** Inputs 1-16 each with a known signal (one input at a time first, to check that IN 9-16 are in order),
-   outputs 1-8. Headphone and AES are not played.
+   outputs 1-8. Headphone and AES are not played. Patch IN 1-16 (and the AES pair) to the server at a Server Network
+   Buffer of 224 (32 samples: streams of 11 + 7 channels expected), then 80 (16 samples) and 40 (8 samples): the
+   server stays green, no stream is refused on the console (`set_config` line, then `audio : emis 2`), and every
+   input is heard in its own channel. Same with outputs 1-12 patched from the server (only 1-8 are heard).
 4. **Gain and 48 V, nothing connected to the inputs.** Gain over its range on inputs 1, 9 and 16, then 48 V on one
    input.
 5. **Front-panel meter, nothing connected to the inputs.** Force each LED over JTAG

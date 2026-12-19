@@ -120,6 +120,11 @@ commercial device described by WavesProtocol.
 | Converter format | 24 bits |
 | Network | 100 Mb/s full duplex, port A |
 
+These limits are those of the SD8 target. LV1 fills a stream up to about 1,500 bytes per frame (11 channels at 32
+samples, **Verified** on a S16 with 16 inputs patched), so a device with more than 8 inputs needs wider streams: the S16
+target takes up to 18 channels per sent stream and 16 per received stream, within 1,500 bytes
+([S16 stream limits](../../../firmware/targets/s16/README.md#stream-limits)).
+
 Received packets are stored before their checksum is verified, so a corrupted packet can be heard. An output that
 receives nothing for 255 samples is muted.
 
