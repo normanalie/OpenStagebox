@@ -337,10 +337,12 @@ static void cfg_skip_tx(struct cfg_it *it)
 static unsigned fpp_code(unsigned f) { return f == 8 ? 0 : f == 16 ? 1 : f == 32 ? 2 : 3; }
 
 /* Règle unique d'acceptation des flux, pour la programmation du bloc audio et pour les résultats
- * de set_config. `taken` : flux du même sens déjà retenus avant celui-ci, dans l'ordre du set_config. */
+ * de set_config. `taken` : flux du même sens déjà retenus avant celui-ci, dans l'ordre du set_config.
+ * A transmit stream with no channel is accepted: as clock master, LV1 asks for one towards the
+ * server (its clock stream), and a master sends it header-only packets at Fs / fpp. */
 static int tx_accepted(const uint8_t *e, unsigned n, unsigned taken)
 {
-    return taken < SG_MAX_TX && n >= 1 && n <= SG_MAX_CH && fpp_code(get16(e + 12)) < 3;
+    return taken < SG_MAX_TX && n <= SG_MAX_CH && fpp_code(get16(e + 12)) < 3;
 }
 static int rx_accepted(const uint8_t *e, unsigned taken)
 {

@@ -111,15 +111,15 @@ module tb_audio;
         wr(12, {22'b0, 2'd0, 4'd0, 1'b1, 3'd6});
         wr(12, {22'b0, 2'd0, 4'd1, 1'b1, 3'd4});
         wr(12, {22'b0, 2'd0, 4'd2, 1'b1, 3'd1});
-        wr(19, 32'h00000002);                            // bit 4 des codes : voie 1 du flux 0
         wr(14, {20'b0, 4'd2, 4'd9, 4'd0});               // entrée 0, silence (code 16 + 9), entrée 2
         wr(8, 32'h13);                                   // flux émis 0 actif, 3 voies
-        wr(15, {28'h0, 4'd9});                           // flux 1 : entrée 9
-        wr(9, 32'h11);
+        wr(15, {24'h0, 4'd14, 4'd3});                    // flux 1 : entrées 3 et 14
+        wr(9, 32'h12);
         wr(16, 32'hFEDCBA98);                            // flux 2 : entrées 8 à 15
         wr(10, 32'h18);
-        wr(17, {24'h0, 4'd14, 4'd3});                    // flux 3 : entrées 3 et 14
-        wr(11, 32'h12);
+        wr(19, 32'hFF000002);                            // flux 3 : aucune voie, toutes en silence
+        wr(17, 32'h0);                                   // flux 3 : flux d'horloge, en-tête seul
+        wr(11, 32'h10);
         wr(0, 32'h555501);                               // réception ; signal de test sur les entrées paires
         #20000000;                                       // 20 ms : les 24 crêtes (16 entrées, 8 sorties)
         fp = $fopen("audio_pk.txt", "w");

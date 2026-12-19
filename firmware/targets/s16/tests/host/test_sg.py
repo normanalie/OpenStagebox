@@ -280,7 +280,7 @@ def limited_set_config(dev, src, b, now):
     cfg = fake_d.parse_set_config(b)
     res, taken = [], 0
     for t in cfg['tx']:
-        ok = taken < MAX_TX and 1 <= len(t['channels']) <= MAX_CH and t['fpp'] in SIZES
+        ok = taken < MAX_TX and len(t['channels']) <= MAX_CH and t['fpp'] in SIZES   # 0 voie : flux d'horloge
         taken += ok
         res.append(0 if ok else REFUSED)
     taken = 0
