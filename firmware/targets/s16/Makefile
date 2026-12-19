@@ -54,7 +54,17 @@ test-mac:
 
 # Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2), then with sizes mixed per stream
 # (stream 0 and reception at 16 or 8, the other transmitted streams at other sizes).
-test-audio: test-audio-0 test-audio-1 test-audio-2 test-audio-mix
+test-audio: test-audio-0 test-audio-1 test-audio-2 test-audio-mix test-audio-wide
+# Wide streams (STG-1608): at 32 samples the configuration LV1 sent with IN 1-16 patched (11 + 7
+# channels); at 8 and 16, 12 + 18 channels in mixed order; stream 0 looped back, 8 of its ranks to the DAC.
+# (test-wide-0 to 2: one size each; test-audio-wide has a recipe so that test-audio-% is not tried)
+test-audio-wide: test-wide-0 test-wide-1 test-wide-2
+	@:
+test-wide-%:
+	@mkdir -p $(B)/audiowide$*
+	iverilog -g2005 -DSIM -DLG=$* -o $(B)/audiowide$*/tb.vvp sim/tb_audio_wide.v rtl/audio/audio.v
+	cd $(B)/audiowide$* && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio_wide.py $(B)/audiowide$* $(word $(call plus1,$*),8 16 32)
 test-audio-mix:
 	@mkdir -p $(B)/audiomix1 $(B)/audiomix2
 	iverilog -g2005 -DSIM -DLG=1 -DLG1=2 -DLG2=0 -DLG3=2 -o $(B)/audiomix1/tb.vvp sim/tb_audio.v rtl/audio/audio.v

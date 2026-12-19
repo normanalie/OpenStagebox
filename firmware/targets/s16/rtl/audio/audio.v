@@ -19,7 +19,11 @@
 //
 // S16 : 16 entrées (deux lignes d'ADC) et 8 sorties. Les voies des flux émis sont codées sur 5 bits
 // (0 à 15 : entrée ; 16 : silence) : 4 bits dans les registres 14 à 17, le cinquième dans le
-// registre 19.
+// registre 19. Les flux émis 0 et 1 ont jusqu'à 18 voies (16 entrées et les 2 voies AES de la
+// STG-1608, muettes) : voies 8 à 15 dans les registres 20 à 22, voies 16 et 17 dans le registre 23.
+// Les flux 2 et 3 restent à 8 voies (au-delà : silence). LV1 remplit un flux jusqu'à 1 500 octets
+// (11 voies à 32 échantillons, 22 à 16, 45 à 8) : le processeur refuse ce qui dépasse 18 voies ou
+// 1 500 octets, le bloc ne vérifie rien.
 //
 // Émission : à chaque échantillon les 16 entrées sont converties en flottant et rangées ; toutes
 // les 8 dates, chacun des 4 flux d'émission, s'il est actif et si son FPP divise la date suivante,
@@ -27,7 +31,9 @@
 // les voies listées. Un tour qui arrive pendant le précédent attend sa fin (un tour en attente au
 // plus). Le tampon d'émission garde les 64 dernières dates de chacune des 16 entrées : la première date
 // d'un paquet est réécrite 64 - FPP échantillons après qu'il est prêt (32 au pire, 667 us à
-// 48 kHz), alors que 4 paquets de 8 voies et 32 échantillons durent environ 350 us à 100 Mb/s.
+// 48 kHz), alors que 4 paquets de 8 voies et 32 échantillons durent environ 350 us à 100 Mb/s, et
+// deux paquets de 1 500 octets (11 voies à 32 échantillons) environ 245 us, plus une trame du
+// processeur (125 us au plus).
 //
 // Les conversions flottant <-> 24 bits se font toutes à 16 MHz, où le temps ne manque pas.
 // Écrit pour XST (Spartan-3A) : pas d'écriture à indice variable dans un vecteur, mémoires
@@ -87,11 +93,15 @@ module audio (
     //  2 E : [6:0] retard de lecture
     //  3 E : jeton attendu en réception
     //  4 à 7 E : flux reçu i : bit 31 valide, [30:24] numéro de flux, [23:0] fin de l'adresse source
-    //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies (0 : en-tête seul, 60 octets)
+    //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, {bit 5, [3:0]} nombre de voies (0 : en-tête seul,
+    //   60 octets ; 1 à 8 : bit 5 à 0, comme avant ; jusqu'à 18 pour les flux 0 et 1)
     // 12 E : carte de réception {flux[1:0], position[3:0], valide, sortie[2:0]}
     // 13 E : octet d'en-tête d'émission {flux[1:0], rang[5:0], octet[7:0]}
     // 14, 15, 16, 17 E : voies des flux émis 0, 1, 2, 3 : 8 x 4 bits, bits 3:0 du code de la voie
     // 19 E : bit 4 du code de chaque voie (1 : silence), 8 bits par flux émis : [7:0] flux 0 ... [31:24] flux 3
+    // 20, 21 E : voies 8 à 15 des flux émis 0 et 1 : 8 x 4 bits, bits 3:0 du code
+    // 22 E : bit 4 du code des voies 8 à 15 : [7:0] flux 0, [15:8] flux 1
+    // 23 E : codes de 5 bits des voies 16 et 17 : [4:0] et [9:5] flux 0, [14:10] et [19:15] flux 1
     // 18 E : échantillons par paquet, 2 bits par flux (0 : 8, 1 : 16, 2 : 32 ; 3 vaut 1) :
     //   [7:0] flux émis 0 à 3, [15:8] flux reçus 0 à 3 ; au départ, 16 partout
     // 16 à 31 L : crêtes des entrées 0 à 15 depuis la dernière lecture ; 8 à 15 L : crêtes des
@@ -104,7 +114,9 @@ module audio (
     function [7:0] fppof(input [1:0] g); fppof = g == 2'd0 ? 8'd8 : g == 2'd1 ? 8'd16 : 8'd32; endfunction
     reg [31:0] rs0 = 0, rs1 = 0, rs2 = 0, rs3 = 0;
     reg [31:0] tcfg0 = 0, tcfg1 = 0, tcfg2 = 0, tcfg3 = 0, tsil = 0;
-    reg [4:0] tctl0 = 0, tctl1 = 0, tctl2 = 0, tctl3 = 0;
+    reg [31:0] tcfx0 = 0, tcfx1 = 0;     // voies 8 à 15 des flux 0 et 1
+    reg [15:0] tsilx = 0; reg [19:0] txx = 0;
+    reg [5:0] tctl0 = 0, tctl1 = 0, tctl2 = 0, tctl3 = 0;
     always @(posedge c16) if (reg_we) begin
         case (reg_a)
             5'd0: ctl <= reg_wd[23:0];
@@ -115,10 +127,14 @@ module audio (
             5'd5: rs1 <= reg_wd;
             5'd6: rs2 <= reg_wd;
             5'd7: rs3 <= reg_wd;
-            5'd8: tctl0 <= reg_wd[4:0];
-            5'd9: tctl1 <= reg_wd[4:0];
-            5'd10: tctl2 <= reg_wd[4:0];
-            5'd11: tctl3 <= reg_wd[4:0];
+            5'd8: tctl0 <= reg_wd[5:0];
+            5'd9: tctl1 <= reg_wd[5:0];
+            5'd10: tctl2 <= reg_wd[5:0];
+            5'd11: tctl3 <= reg_wd[5:0];
+            5'd20: tcfx0 <= reg_wd;
+            5'd21: tcfx1 <= reg_wd;
+            5'd22: tsilx <= reg_wd[15:0];
+            5'd23: txx <= reg_wd[19:0];
             5'd14: tcfg0 <= reg_wd;
             5'd15: tcfg1 <= reg_wd;
             5'd16: tcfg2 <= reg_wd;
@@ -400,43 +416,71 @@ module audio (
     reg [15:0] n_txr = 0;
     assign n_tx = n_txr;
     // configuration du flux figée au départ de chaque paquet (une reprogrammation en cours
-    // d'émission ne tronque pas la trame)
-    reg [31:0] cfg = 0; reg [7:0] silq = 0; reg [4:0] tctq = 0; reg [1:0] tlq = 0;
-    reg [4:0] tctl_s; reg [31:0] tcfg_s; reg [7:0] tsil_s; reg [1:0] tlg_s;  // réglages du flux `tslot`
+    // d'émission ne tronque pas la trame) : codes des voies 0 à 15 (4 bits, plus le bit de silence)
+    // et des voies 16 et 17 (5 bits)
+    reg [63:0] cfg = 0; reg [15:0] silq = 0; reg [9:0] xq = 0; reg [5:0] tctq = 0; reg [1:0] tlq = 0;
+    reg [5:0] tctl_s; reg [63:0] tcfg_s; reg [15:0] tsil_s; reg [9:0] tx_s; reg [1:0] tlg_s;  // réglages du flux `tslot`
     always @* case (tslot)
-        2'd0: begin tctl_s = tctl0; tcfg_s = tcfg0; tsil_s = tsil[7:0]; tlg_s = tlg[1:0]; end
-        2'd1: begin tctl_s = tctl1; tcfg_s = tcfg1; tsil_s = tsil[15:8]; tlg_s = tlg[3:2]; end
-        2'd2: begin tctl_s = tctl2; tcfg_s = tcfg2; tsil_s = tsil[23:16]; tlg_s = tlg[5:4]; end
-        default: begin tctl_s = tctl3; tcfg_s = tcfg3; tsil_s = tsil[31:24]; tlg_s = tlg[7:6]; end
+        2'd0: begin tctl_s = tctl0; tcfg_s = {tcfx0, tcfg0}; tsil_s = {tsilx[7:0], tsil[7:0]}; tx_s = txx[9:0]; tlg_s = tlg[1:0]; end
+        2'd1: begin tctl_s = tctl1; tcfg_s = {tcfx1, tcfg1}; tsil_s = {tsilx[15:8], tsil[15:8]}; tx_s = txx[19:10]; tlg_s = tlg[3:2]; end
+        2'd2: begin tctl_s = tctl2; tcfg_s = {32'h0, tcfg2}; tsil_s = {8'hFF, tsil[23:16]}; tx_s = 10'h210; tlg_s = tlg[5:4]; end
+        default: begin tctl_s = tctl3; tcfg_s = {32'h0, tcfg3}; tsil_s = {8'hFF, tsil[31:24]}; tx_s = 10'h210; tlg_s = tlg[7:6]; end
     endcase
-    wire [4:0] tct = act ? tctq : tctl_s;
+    wire [5:0] tct = act ? tctq : tctl_s;
     wire [1:0] lg = act ? tlq : tlg_s;
     wire [4:0] fm_s = tlg_s == 2'd0 ? 5'd7 : tlg_s == 2'd1 ? 5'd15 : 5'd31;
     wire due = (gend[4:0] & fm_s) == fm_s;               // ce flux a un paquet complet dans ce tour
-    wire [3:0] nch = tct[3:0];
+    wire [4:0] nch = {tct[5], tct[3:0]};
     wire ten = tct[4] && due;
     // L'octet émis est préparé d'avance : pendant les 8 cycles d'un octet, l'octet d'indice `ni`
-    // (le suivant) est lu dans l'en-tête ou le tampon d'émission puis rangé dans `bnext`.
+    // (le suivant) est lu dans l'en-tête ou le tampon d'émission puis rangé dans `bnext`, en quatre
+    // étages (voie du paquet, code de la voie, lecture, octet) : l'octet suivant ne change que 8
+    // cycles plus tard.
     // Sans FCS. Un flux sans voie (flux d'horloge du maître vers le serveur) : en-tête seul, complété
-    // par des zéros à la longueur minimale d'Ethernet, 60 octets.
-    wire [10:0] L = nch == 4'd0 ? 11'd60 :
-                    11'd48 + (lg == 2'd0 ? {2'b0, nch, 5'b0} : lg == 2'd1 ? {1'b0, nch, 6'b0} : {nch, 7'b0});
+    // par des zéros à la longueur minimale d'Ethernet, 60 octets. Jusqu'à 31 voies de 32 échantillons
+    // (4 016 octets) : 12 bits.
+    wire [11:0] L = nch == 5'd0 ? 12'd60 :
+                    12'd48 + (lg == 2'd0 ? {2'b0, nch, 5'b0} : lg == 2'd1 ? {1'b0, nch, 6'b0} : {nch, 7'b0});
     reg [13:0] kf = 0, kf16 = 0;                         // fin des données, fin du FCS (en dibits)
     reg [11:0] ni = 0, nsi = 0;                          // octet suivant, et son rang dans les échantillons
-    wire [2:0] tch = lg == 2'd0 ? nsi[7:5] : lg == 2'd1 ? nsi[8:6] : nsi[9:7];       // voie du paquet
+    wire [4:0] tch = lg == 2'd0 ? nsi[9:5] : lg == 2'd1 ? nsi[10:6] : nsi[11:7];     // voie du paquet
     wire [4:0] tpos = lg == 2'd0 ? {2'b0, nsi[4:2]} : lg == 2'd1 ? {1'b0, nsi[5:2]} : nsi[6:2];
-    wire [31:0] cfgs = cfg >> {tch, 2'b00};
-    wire [3:0] chn = cfgs[3:0];
-    wire [7:0] sils = silq >> tch;
+    // étage 1 : voie du paquet et date de l'échantillon
+    reg [4:0] tch1 = 0; reg [5:0] tpa1 = 0; reg [11:0] ni_1 = 0, nsi_1 = 0;
+    // étage 2 : code de la voie (bit 4 : silence)
+    reg [4:0] chq; reg [4:0] code2 = 5'h10; reg [5:0] tpa2 = 0; reg [11:0] ni_2 = 0, nsi_2 = 0;
+    always @* begin
+        case (tch1[3:0])
+            4'd0: chq = {silq[0], cfg[3:0]};
+            4'd1: chq = {silq[1], cfg[7:4]};
+            4'd2: chq = {silq[2], cfg[11:8]};
+            4'd3: chq = {silq[3], cfg[15:12]};
+            4'd4: chq = {silq[4], cfg[19:16]};
+            4'd5: chq = {silq[5], cfg[23:20]};
+            4'd6: chq = {silq[6], cfg[27:24]};
+            4'd7: chq = {silq[7], cfg[31:28]};
+            4'd8: chq = {silq[8], cfg[35:32]};
+            4'd9: chq = {silq[9], cfg[39:36]};
+            4'd10: chq = {silq[10], cfg[43:40]};
+            4'd11: chq = {silq[11], cfg[47:44]};
+            4'd12: chq = {silq[12], cfg[51:48]};
+            4'd13: chq = {silq[13], cfg[55:52]};
+            4'd14: chq = {silq[14], cfg[59:56]};
+            default: chq = {silq[15], cfg[63:60]};
+        endcase
+        if (tch1[4]) chq = tch1[3:1] != 3'd0 ? 5'h10 : tch1[0] ? xq[9:5] : xq[4:0];
+    end
     reg [31:0] tbq = 0; reg zq = 0; reg [7:0] hbq = 0, tsbq = 0; reg [11:0] ni1 = 0, nsi1 = 0;
     always @(posedge clk) begin
-        tbq <= tb[{chn, ts0[5:0] + {1'b0, tpos}}];
-        zq <= sils[0] | (nch == 4'd0);
-        hbq <= hdr[{tslot, ni[5:0]}];
-        tsbq <= ts0 >> {ni[1:0], 3'b000};
-        ni1 <= ni; nsi1 <= nsi;
-        kf <= 14'd32 + {1'b0, L, 2'b00};
-        kf16 <= 14'd48 + {1'b0, L, 2'b00};
+        tch1 <= tch; tpa1 <= ts0[5:0] + {1'b0, tpos}; ni_1 <= ni; nsi_1 <= nsi;
+        code2 <= chq; tpa2 <= tpa1; ni_2 <= ni_1; nsi_2 <= nsi_1;
+        tbq <= tb[{code2[3:0], tpa2}];
+        zq <= code2[4] | (nch == 5'd0);
+        hbq <= hdr[{tslot, ni_2[5:0]}];
+        tsbq <= ts0 >> {ni_2[1:0], 3'b000};
+        ni1 <= ni_2; nsi1 <= nsi_2;
+        kf <= 14'd32 + {L, 2'b00};
+        kf16 <= 14'd48 + {L, 2'b00};
     end
     wire [31:0] word = zq ? 32'h0 : tbq;
     reg [7:0] bnext = 0, bcur = 0;
@@ -468,7 +512,7 @@ module audio (
                     if (tslot == 2'd3) begin pend <= 0; tx_hold <= 0; end else tslot <= tslot + 1'b1;
                 end else if (pend && !tx_hold) tx_hold <= 1;          // d'abord retenir l'émetteur du processeur
                 else if (pend && txq_idle) begin
-                    act <= 1; cfg <= tcfg_s; silq <= tsil_s; tctq <= tctl_s; tlq <= tlg_s; ts0 <= gend - {27'b0, fm_s};
+                    act <= 1; cfg <= tcfg_s; silq <= tsil_s; xq <= tx_s; tctq <= tctl_s; tlq <= tlg_s; ts0 <= gend - {27'b0, fm_s};
                     k <= 0; crc <= 32'hFFFFFFFF; ni <= 0; nsi <= 12'hFD0;
                 end
                 else if (!pend) tx_hold <= 0;
