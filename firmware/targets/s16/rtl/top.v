@@ -1,5 +1,5 @@
-// S16 SoundGrid, étape « réseau seul » : le S16 se présente sur un réseau SoundGrid avec le
-// firmware de la cible SD8 (identité SD8 ou IOX, 8 x 8 voies), nappes des cartes filles débranchées.
+// S16 SoundGrid : le S16 se présente sur un réseau SoundGrid (identité STG-1608 ou IOX, 16 entrées
+// et 8 sorties) ; le MCU d'origine garde la façade, la PLL, les cartes filles et les préamplis.
 //
 //  - port A : MAC RMII (eth_rxq, eth_txq) relié au processeur RV32I (soc.v), qui exécute le
 //    firmware fw/ ; port B : horloge et lien seulement, rien n'est émis ;

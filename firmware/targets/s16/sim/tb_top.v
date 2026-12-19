@@ -77,7 +77,7 @@ module tb_top;
         end
     endfunction
 
-    // ---------------------------------------------------------------- vers le SD8
+    // ---------------------------------------------------------------- vers le S16
     // Le PHY change ses sorties 8 ns après le front montant de l'horloge qu'il reçoit.
     task send_byte(input [7:0] b);
         integer k;
@@ -102,7 +102,7 @@ module tb_top;
         end
     endtask
 
-    // ---------------------------------------------------------------- depuis le SD8
+    // ---------------------------------------------------------------- depuis le S16
     integer ftx, fst, nd = 0, ntx = 0;
     reg [7:0] cur = 0; reg started = 0; reg txp = 0;
     always @(posedge rclk0) begin

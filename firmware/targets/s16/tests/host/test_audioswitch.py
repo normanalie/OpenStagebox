@@ -117,7 +117,7 @@ class Bench:
         self.cmds += ['L %d' % t for t in range(t0, t1, step)]
 
     def run(self):
-        out = subprocess.run([self.exe, 'SD8', US.hex()], input='\n'.join(self.cmds) + '\n',
+        out = subprocess.run([self.exe, 'STG', US.hex()], input='\n'.join(self.cmds) + '\n',
                              capture_output=True, text=True, check=True).stdout
         writes, frames, turn = [], [], 0
         for line in out.splitlines():

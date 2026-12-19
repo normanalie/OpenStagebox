@@ -5,7 +5,7 @@ Un scénario pseudo-aléatoire (contrôleurs, maître d'horloge, esclaves) est j
 FakeD de la référence, qui sert d'oracle, puis sur le banc hôte tests/host/sgtest.c. Toutes les
 trames émises doivent être identiques.
 
-    test_sg.py <banc compilé> D|IOX|SD8 [graine] [nombre d'actions]
+    test_sg.py <banc compilé> D|IOX|STG [graine] [nombre d'actions]
 
 Limites assumées de la comparaison :
  - fréquences 48 et 96 kHz seulement (aux autres, l'oracle arrondit des flottants et peut
@@ -13,11 +13,11 @@ Limites assumées de la comparaison :
  - les instants à moins de deux échantillons d'une échéance de l'oracle sont évités ;
  - en identité IOX, l'oracle est paramétré comme le firmware (nom, services, propriété par
    défaut) et reçoit le service 6 ; la réponse firmware et l'écho de bloc sont vérifiés à part ;
- - en identité SD8, de même (nom, 8 x 8, aucune propriété hors du tunnel 0x53) ; la réponse
-   firmware et ce qui est propre au SD8 sont vérifiés à part, le tunnel par test_tunnel.py ;
- - en identités IOX et SD8, l'oracle annonce et applique les limites du bloc audio (voir
+ - en identité STG (STG-1608 de la cible S16), de même (nom, 18 x 12, passerelles 0x33 et 0x34) ;
+   la réponse firmware et ce qui est propre à la STG sont vérifiés à part (check_stg) ;
+ - en identités IOX et STG, l'oracle annonce et applique les limites du bloc audio (voir
    limited_caps et limited_set_config ci-dessous) ;
- - IOX et SD8 utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
+ - IOX et STG utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
    la carte : le mode IOX doit être l'IOX d'avant à l'adresse près.
  - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
    Sur la carte, avec deux LV1, celle qui gère l'appareil le commande sans l'avoir pris, et
@@ -257,7 +257,7 @@ FakeD.handle, FakeD.st_set_config, FakeD.become_master, FakeD.master_tick, FakeD
 fake_d.HANDLERS[(fake_d.S_STREAM, 0x1c)] = st_activate
 fake_d.HANDLERS[(fake_d.S_STREAM, 0x1e)] = st_set_config
 
-# Écart volontaire à fake_d (Issue 1) : en identités SD8 et IOX, stream.get_caps annonce les
+# Écart volontaire à fake_d (Issue 1) : en identités STG et IOX, stream.get_caps annonce les
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
 # réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
 # chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
@@ -303,17 +303,20 @@ class Scenario:
             self.mac = bytes.fromhex('001cd1fd0001')
             self.dev = FakeD(self.mac, 0.0, log=lambda s: None)
             self.prop_ids = [0x20, 0x0e, 0x21, 0x30, 0x31]
-        elif identity == 'SD8':
-            self.mac = dna_mac(0x38)
-            self.dev = FakeD(self.mac, 0.0, log=lambda s: None, inputs=8, outputs=8, name=b'SD8 ',
-                             services=IOX_SERVICES)
-            self.dev.props = {}
-            self.prop_ids = [0x0a, 0x09, 0x0c, 0x20, 0x31]
-            # Hors du tunnel 0x53 (vérifié par test_tunnel.py), aucune propriété : réponse vide.
-            def nothing(dev, src, b, now):
+        elif identity == 'STG':
+            self.mac = dna_mac(0x47)
+            self.dev = FakeD(self.mac, 0.0, log=lambda s: None, inputs=18, outputs=12, name=b'STG 1608 ',
+                             prop_default=1, services=IOX_SERVICES)
+            self.dev.props = {0x34: struct.pack('<I', 1)}
+            self.prop_ids = [0x34, 0x33, 0x0a, 0x09, 0x20]
+            # Passerelles de la STG-1608, comme celles de l'IOX : une commande est renvoyée telle
+            # quelle, une lecture sans donnée rend la version 1. Informations de carte, réglages et
+            # niveaux : vérifiés à part (check_stg).
+            def gateway1(dev, src, b, now):
                 pid, ln, flags = struct.unpack_from('<IHH', b)
-                return struct.pack('<IIHH', 0, pid, 0, flags)
-            fake_d.HANDLERS[(2, 0x16)] = nothing
+                data = b[8:8 + ln] if ln else struct.pack('<I', 1)
+                return struct.pack('<IIHH', 0, pid, len(data), flags) + data
+            fake_d.HANDLERS[(2, 0x16)] = gateway1
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
         else:
@@ -333,7 +336,7 @@ class Scenario:
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
         if identity != 'D':
-            self.dev.caps = limited_caps(*((8, 8) if identity == 'SD8' else (12, 10)))
+            self.dev.caps = limited_caps(*((18, 12) if identity == 'STG' else (12, 10)))
             fake_d.HANDLERS[(1, 0x1e)] = limited_set_config
         self.dev.clock.local = (0.0, self.rnd.getrandbits(32))
         self.ms = 10
@@ -390,7 +393,7 @@ class Scenario:
             dst, p, vlan = f[0], f[1], (f[2] if len(f) > 2 else None)
             tag = b'\x81\x00' + struct.pack('>H', vlan) if vlan is not None else b''
             lines.append('F ' + (dst + self.mac + tag + b'\x89\x08' + p).hex())
-        # La réponse firmware de l'IOX et du SD8 n'est pas celle de l'oracle : vérifiée à part.
+        # La réponse firmware de l'IOX et de la STG n'est pas celle de l'oracle : vérifiée à part.
         skip = self.identity != 'D' and req is not None and req[6:11] == bytes([4, 0, 0x68, 0, 1]) and out
         self.skipped_fw += bool(skip)
         self.cmds.append(cmd)
@@ -584,7 +587,7 @@ def check_iox(bench, mac):
 def check_non_owner(bench, identity, mac):
     """Issue 6 : C1 prend l'appareil, puis C2, qui ne l'a pas pris, envoie chacune des requêtes autrefois
     réservées au propriétaire : identification, état de l'horloge, configuration, état et tables des flux,
-    activation, puis annonce et choix du SD8 comme maître. Tout est accepté ; une nouvelle prise par C2
+    activation, puis annonce et choix de l'appareil comme maître. Tout est accepté ; une nouvelle prise par C2
     reste refusée (0x17) et la présence ne dit « à toi » qu'à C1."""
     def q(src, svc, op, body=b'', dst=mac):
         return (dst + src + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
@@ -659,14 +662,14 @@ def check_handover(bench, identity, mac):
     n0 = sets.index(0x14) if 0x14 in sets else len(sets)
     ok1 = 1 <= n0 < len(sets) and sets == [0] * n0 + [0x14] * (len(sets) - n0) and not rates \
         and 2 in during and during[-1] == 1 and not after
-    print('%s : maître cédé à un autre appareil (SD8 maître) %s : réponses %s, débit %s, balises %d avant '
+    print('%s : maître cédé à un autre appareil (nous maître) %s : réponses %s, débit %s, balises %d avant '
           'announce_master(Y) (états %s), %d après' % (identity, 'conforme' if ok1 else 'FAUX', show(sets),
                                                      'changé %s' % rates if rates else 'gardé', len(during),
                                                      sorted(set(during)), len(after)))
     # 2. Slave of another master: 0 (it now follows Y), then 0x14.
     sets, rates, _, _ = play(clock(OTHER, 1, 3, 48000, 0))
     ok2 = sets == [0] + [0x14] * (len(sets) - 1) and not rates
-    print('%s : maître cédé à un autre appareil (SD8 esclave) %s : réponses %s, débit %s' % (
+    print('%s : maître cédé à un autre appareil (nous esclave) %s : réponses %s, débit %s' % (
         identity, 'conforme' if ok2 else 'FAUX', show(sets), 'changé %s' % rates if rates else 'gardé'))
     return ok1 and ok2
 
@@ -683,33 +686,63 @@ def check_reflash(bench, identity, mac):
     return ok
 
 
-def check_sd8(bench, mac):
-    """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
-    voies à chaque fréquence."""
+def stg_frame(cmd, data):
+    """Trame de 52 octets de la passerelle 0x33 : 03, commande, 24 paires (02, donnée), 02, somme."""
+    d = list(data) + [0] * (24 - len(data))
+    f = bytes([3, cmd]) + b''.join(bytes([2, x]) for x in d) + bytes([2])
+    return f + bytes([sum(f[1:51:2]) & 0xFF])
+
+
+def check_stg(bench, mac):
+    """Ce qui distingue la STG-1608 de l'oracle, d'après ce que son module LV1 attend : réponse
+    firmware (vendeur 14, appareil 2, version 1.17.31), capacités 18 x 12, nom de présence, passerelle
+    FPGA 0x34 (version 1, échos des sous-commandes 6 et 7, niveaux), passerelle micro 0x33 (trames
+    de 52 octets : informations de carte avec micro 48 et protocole 1, réglages renvoyés tels
+    quels, appliqués aux préamplis par voie matérielle 8 à 23), mise à jour refusée."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
     def prop(pid, sub, data=b''):
         return q(2, 0x16, struct.pack('<IHH', pid, len(data), sub) + data)
-    card = bytes.fromhex('0301020002000200020002000200020002000201')
-    cmds = [q(4, 0x01), q(1, 0x10), prop(0x0a, 1), prop(0x0a, 4, bytes(16)), prop(0x09, 1, card), prop(0x0a, 6, b'\x01\x02\x03\x04'),
-            (BCAST + C1 + b'\x89\x08' + header(3, 0, 0x64, 0x06, 0x02)).hex()]
-    got = run_bench(bench, ['H 0 %d %s' % (i, c) for i, c in enumerate(cmds)], ('SD8', mac.hex()))
-    body = [bytes.fromhex(g[0][2:])[36:] if g else None for g in got]
+    fallback = bytes.fromhex('00000103000001010000010000000102')
+    sets = [stg_frame(7, [8, 30, 1]), stg_frame(7, [23, 60, 1]), stg_frame(8, [9, 1]), stg_frame(3, [0] * 4 + [1] * 8),
+            stg_frame(7, [3, 20, 0]), stg_frame(8, [24, 1])]          # voie matérielle 3 et 24 : hors des préamplis
+    cmds = [q(4, 0x01), q(1, 0x10), prop(0x34, 1), prop(0x34, 6, fallback), prop(0x34, 7, b'\0\0\0\1'),
+            prop(0x34, 4, bytes([0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0])), prop(0x33, 1, stg_frame(5, [])),
+            (BCAST + C1 + b'\x89\x08' + header(3, 0, 0x64, 0x06, 0x02)).hex()] + [prop(0x33, 1, x) for x in sets]
+    got = run_bench(bench, ['H 0 %d %s' % (i, c) for i, c in enumerate(cmds)], ('STG', mac.hex()),
+                    env={'SGTEST_PREAMP': '1'})
+    body = [bytes.fromhex(g[0][2:])[36:] if g and g[0].startswith('F') else None for g in got]
     f = body[0]
     words = struct.unpack_from('<9H', f, 12)
-    ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
+    ok1 = f[:4] == bytes(4) and f[8:12] == bytes([17, 31, 26, 0]) and words == (0, 26, 14, 2, 0xabcd, 2, 14, 2, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
-    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
-        all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i) == (1, r, 0, 8, 0, 8) for i, r in enumerate((44100, 48000, 88200, 96000)))
-    ok3 = all(b == struct.pack('<IIHH', 0, pid, 0, sub) for b, (pid, sub) in zip(body[2:6], ((0x0a, 1), (0x0a, 4), (0x09, 1), (0x0a, 6))))
-    ok4 = body[6][8:16] == struct.pack('<I', 4) + b'SD8 '
-    print('SD8 : réponse firmware %s (vendeur %d, appareil %d, version %d.%d.%d)' % (
-        'conforme' if ok1 else 'FAUSSE', words[2], words[3], 1, f[8], f[9]))
-    print('SD8 : capacités %d x %d flux de 8 à 32, 8 x 8 voies à 4 fréquences %s, passerelles de l\'IOX absentes %s, nom de présence %s' % (MAX_TX, MAX_RX, 
-        'conformes' if ok2 else 'FAUSSES', 'oui' if ok3 else 'NON', 'conforme' if ok4 else 'FAUX'))
-    return ok1 and ok2 and ok3 and ok4 and check_reflash(bench, 'SD8', mac)
+    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and \
+        all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i)[2:] == (0, 18, 0, 12) for i in range(struct.unpack_from('<H', c, 34)[0]))
+    ok3 = body[2] == struct.pack('<IIHHI', 0, 0x34, 4, 1, 1) and body[3] == struct.pack('<IIHH', 0, 0x34, 16, 6) + fallback \
+        and body[4] == struct.pack('<IIHH', 0, 0x34, 4, 7) + b'\0\0\0\1'
+    ok4 = body[5][:12] == struct.pack('<IIHH', 0, 0x34, 512, 4) and len(body[5]) == 12 + 512
+    r = body[6][12:]
+    # Contrôles du module : 52 octets, somme des octets impairs 1 à 49 en 51, octets pairs = 02 (03
+    # en tête), deux u32 lus aux octets impairs : matériel != 0xffffffff, micro (d4, d5) = 48,
+    # protocole du module (d7) = 1, le reste à 0.
+    d = r[3:51:2]
+    ok5 = len(r) == 52 and r[0] == 3 and r[1] == 5 and all(x == 2 for x in r[2:51:2]) and sum(r[1:51:2]) & 0xFF == r[51] \
+        and list(d[:8]) == [1, 0, 0, 0, 48, 0, 1, 1] and not any(d[8:])
+    ok6 = body[7][8:21] == struct.pack('<I', 9) + b'STG 1608 '
+    ok7 = all(body[8 + i] == struct.pack('<IIHH', 0, 0x33, 52, 1) + x for i, x in enumerate(sets))
+    # État des préamplis après chaque réglage (SGTEST_PREAMP : ligne « P » du banc, 16 octets du
+    # message de type 1) : entrée 1 = 30 dB -> pas 13 ; entrée 16 = 60 dB -> pas 19 ; 48 V sur
+    # l'entrée 2 ; les autres commandes sans effet.
+    pre = [bytes.fromhex(next(x for x in g if x.startswith('P '))[2:]) for g in got[8:]]
+    ok8 = pre[0][0] == 13 and pre[1][15] == 19 and pre[2][1] == 0x81 and pre[5] == pre[2] and pre[4] == pre[2] \
+        and all(x == 1 for x in pre[5][2:15])
+    print('STG : réponse firmware %s (vendeur %d, appareil %d, version 1.%d.%d), capacités 18 x 12 %s, nom de présence %s' % (
+        'conforme' if ok1 else 'FAUSSE', words[2], words[3], f[8], f[9], 'conformes' if ok2 else 'FAUSSES', 'conforme' if ok6 else 'FAUX'))
+    print('STG : passerelle 0x34 (version 1, échos 6 et 7) %s, niveaux %s' % ('conforme' if ok3 else 'FAUSSE', 'conformes' if ok4 else 'FAUX'))
+    print('STG : passerelle 0x33, informations de carte (micro 48, protocole 1) %s, réglages renvoyés tels quels %s, '
+          'gain et 48 V appliqués %s' % ('conformes' if ok5 else 'FAUSSES', 'oui' if ok7 else 'NON', 'oui' if ok8 else 'NON'))
+    return ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and check_reflash(bench, 'STG', mac)
 
 
 def main():
@@ -734,7 +767,7 @@ def main():
             for x in exp: print('  attendu : ' + describe(x))
             for x in g:   print('  obtenu  : ' + describe(x))
             sys.exit(1)
-    ok = check_iox(bench, s.mac) if identity == 'IOX' else check_sd8(bench, s.mac) if identity == 'SD8' else True
+    ok = check_iox(bench, s.mac) if identity == 'IOX' else check_stg(bench, s.mac) if identity == 'STG' else True
     ok = check_non_owner(bench, identity, s.mac) and ok
     ok = check_handover(bench, identity, s.mac) and ok
     print('identité %s, graine %d : %d commandes, %d trames émises identiques à la référence%s' % (

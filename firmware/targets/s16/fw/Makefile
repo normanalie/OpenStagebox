@@ -4,17 +4,13 @@ CROSS ?= $(if $(shell command -v riscv32-unknown-elf-gcc 2>/dev/null),riscv32-un
 ifeq ($(CROSS),)
 $(error riscv32-unknown-elf-gcc not found: install a RISC-V toolchain or pass CROSS=<prefix>)
 endif
-# IDENTITY: empty (default) = SD8 and IOX, chosen at start-up by the output selector; D = test image.
-# S16 target: the empty default keeps the SD8 target's identities for the network-only bring-up.
-# IONIC16 is reserved for the S16's own identity (16 x 8) and is not defined yet: it stops the build.
+# IDENTITY: empty (default) = STG-1608 and IOX, chosen at start-up by the output range that the
+# controller writes in register 0x0E; D = test image.
 # RATES: sample rates announced to the network (2 = 44.1 and 48 kHz, the only ones with audio;
 # 4 = also 88.2 and 96 kHz). FWDEFS: extra definitions (simulation).
 IDENTITY ?=
 RATES ?= 2
 FWDEFS ?=
-ifeq ($(IDENTITY),IONIC16)
-$(error IDENTITY=IONIC16: identity not defined yet, see ../README.md)
-endif
 B ?= ../build/fw
 BIN2HEX := ../../../../tools/firmware/bin2hex.py
 SRC ?= main.c sg.c audio.c servo.c util.c mode.c led.c

@@ -1,5 +1,6 @@
-/* Choix du mode au démarrage par le sélecteur de sorties AES50, et adresse MAC tirée du Device
- * DNA (docs/developer/firmware-architecture.md). Aucune entrée-sortie : testé sur l'hôte. */
+/* Choix du mode au démarrage par la plage de sorties AES50 que le MCU écrit dans 0x0E (bits
+ * 15:14 ; sur le S16, d'après le mode choisi en façade), et adresse MAC tirée du Device DNA
+ * (docs/developer/firmware-architecture.md). Aucune entrée-sortie : testé sur l'hôte. */
 #ifndef MODE_H
 #define MODE_H
 #include <stdint.h>
@@ -16,7 +17,7 @@
 
 enum mode {
     MODE_WAIT = 0,           /* choix pas encore fait : aucune présence sur le réseau */
-    MODE_SD8,                /* A1-8 : identité SD8, tunnel 0x53 */
+    MODE_STG,                /* A1-8 : identité STG-1608, passerelles 0x33 et 0x34 */
     MODE_IOX,                /* A17-24 : identité IOX */
     MODE_ERR_SEL,            /* A9-16 (ou 11) : réservé, erreur */
     MODE_ERR_MCU,            /* le MCU n'a jamais écrit 0x0E */

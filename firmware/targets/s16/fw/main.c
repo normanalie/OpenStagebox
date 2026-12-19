@@ -1,7 +1,8 @@
-/* Firmware V2 : présente le SD8 sur un réseau SoundGrid, avec l'audio et les préamplis, sous
- * l'identité choisie au démarrage par le sélecteur de sorties AES50 (docs/developer/firmware-architecture.md).
+/* Firmware de la cible S16 : présente le S16 sur un réseau SoundGrid, avec l'audio et les
+ * préamplis, sous l'identité choisie au démarrage par la plage de sorties AES50 que le MCU écrit
+ * dans 0x0E (docs/developer/firmware-architecture.md).
  *
- *  - mode : A1-8 = SD8 (vendeur 11, appareil 216, tunnel 0x53), A17-24 = IOX, A9-16 = erreur ;
+ *  - mode : A1-8 = STG-1608 (vendeur 14, appareil 2), A17-24 = IOX, A9-16 = erreur ;
  *    figé au démarrage (fw/mode.c) ; rien n'est émis avant ; adresse MAC tirée du Device DNA ;
  *  - LED des ports A et B : motifs calculés toutes les 50 ms (fw/led.c), écrits dans R_LED ;
  *  - audio : le bloc matériel (rtl/audio/audio.v) est reprogrammé à chaque changement de
@@ -106,7 +107,7 @@ void sg_send_at(const uint8_t *f, unsigned len, unsigned word)
 
 void sg_send(const uint8_t *f, unsigned len) { sg_send_at(f, len, 0); }
 
-static int network(void) { return mode == MODE_SD8 || mode == MODE_IOX; }
+static int network(void) { return mode == MODE_STG || mode == MODE_IOX; }
 static uint32_t led_next;                                /* prochain calcul des LED (ms) */
 
 /* Mode figé : identité, adresse, présence sur le réseau. */
@@ -119,8 +120,8 @@ static void enter_mode(int m)
     id = &sg_id_d; memcpy(mac, dmac, 6);
     m = MODE_IOX;                                        /* « réseau » ; l'identité est celle du D */
 #else
-    if (m == MODE_SD8 || m == MODE_IOX) {
-        id = m == MODE_SD8 ? &sg_id_sd8 : &sg_id_iox;
+    if (m == MODE_STG || m == MODE_IOX) {
+        id = m == MODE_STG ? &sg_id_stg : &sg_id_iox;
         if (!(R_DNA_HI >> 31)) m = MODE_ERR_DNA;
         else mode_mac(mac, id->mac_mode, R_DNA_LO, R_DNA_HI);
     }
@@ -218,7 +219,7 @@ int main(void)
 
     sg_set_rate(48000);                                  /* horloge locale dès le départ, même en erreur */
     pre_dirty = 1;
-    con_puts("sd8-soundgrid V2, attente du selecteur\n");
+    con_puts("s16-soundgrid, attente du selecteur\n");
 #ifdef IDENTITY_D
     enter_mode(MODE_IOX);
 #endif

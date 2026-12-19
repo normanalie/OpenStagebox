@@ -6,7 +6,7 @@ TARGET ?=
 help:
 	@echo "make test                          all tests that need no hardware and no Xilinx tool"
 	@echo "make firmware DEVICE=sd8           FPGA image through the ISE computer (toolchains/xilinx-ise)"
-	@echo "make firmware DEVICE=s16           S16 network-only bring-up image, not validated (firmware/targets/s16)"
+	@echo "make firmware DEVICE=s16           S16 bring-up image (STG-1608 identity), not validated (firmware/targets/s16)"
 	@echo "make firmware-program DEVICE=sd8   embedded processor program only, no Xilinx tool (also s16)"
 	@echo "make driver TARGET=waves-lv1       LV1 module, for the Manager (mingw-w64)"
 	@echo "make manager                       Manager application for this computer (macOS; Windows: see manager/README.md)"

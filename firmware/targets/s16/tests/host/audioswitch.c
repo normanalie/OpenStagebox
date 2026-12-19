@@ -2,7 +2,7 @@
  * Reads commands on standard input and prints every audio register write with the sample time
  * at which it happens, so that a test can check when the audio block is reprogrammed.
  *
- *   audioswitch [SD8|IOX|D [MAC in hex]]
+ *   audioswitch [STG|IOX|D [MAC in hex]]
  *
  *   H <st> <hex frame>   one main-loop turn with a received frame (time moves to st if later)
  *   L <st>               one main-loop turn without a frame
@@ -53,11 +53,11 @@ static void turn(const uint8_t *f, unsigned n)
 int main(int argc, char **argv)
 {
     uint8_t mac[6] = { 0x02, 0x53, 0x38, 0x00, 0x00, 0x01 };
-    const struct sg_identity *id = &sg_id_sd8;
+    const struct sg_identity *id = &sg_id_stg;
     static char line[8192];
     static uint8_t frame[2048];
     show_console = getenv("AUDIOSWITCH_CONSOLE") != NULL;
-    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "IOX") ? &sg_id_iox : &sg_id_sd8;
+    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "IOX") ? &sg_id_iox : &sg_id_stg;
     if (argc > 2) for (int i = 0; i < 6; i++) { unsigned b; sscanf(argv[2] + 2 * i, "%2x", &b); mac[i] = (uint8_t)b; }
     sg_init(&dev, mac, id);
     while (fgets(line, sizeof line, stdin)) {

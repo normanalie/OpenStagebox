@@ -7,7 +7,7 @@ int mode_step(struct selector *m, uint32_t nwrites, uint32_t r0e, uint32_t ms)
     unsigned pos = mode_pos(r0e);
     if (!m->have || pos != m->pos) { m->have = 1; m->pos = (uint8_t)pos; m->since = ms; return MODE_WAIT; }
     if (ms - m->since < SEL_STABLE_MS) return MODE_WAIT;
-    return pos == 0 ? MODE_SD8 : pos == 2 ? MODE_IOX : MODE_ERR_SEL;
+    return pos == 0 ? MODE_STG : pos == 2 ? MODE_IOX : MODE_ERR_SEL;
 }
 
 uint32_t crc32_eth(const uint8_t *p, unsigned n)
@@ -32,9 +32,9 @@ void mode_mac(uint8_t mac[6], unsigned mode_byte, uint32_t dna_lo, uint32_t dna_
 const char *mode_name(int mode)
 {
     switch (mode) {
-    case MODE_SD8: return "SD8 (A1-8)";
+    case MODE_STG: return "STG 1608 (A1-8)";
     case MODE_IOX: return "IOX (A17-24)";
-    case MODE_ERR_SEL: return "ERREUR : selecteur en position centrale : A1-8 = SD8, A17-24 = IOX";
+    case MODE_ERR_SEL: return "ERREUR : plage A9-16 : A1-8 = STG 1608, A17-24 = IOX";
     case MODE_ERR_MCU: return "ERREUR : le MCU n'a pas ecrit 0x0E en 15 s";
     case MODE_ERR_DNA: return "ERREUR : Device DNA illisible";
     default: return "attente du selecteur";

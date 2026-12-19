@@ -9,14 +9,14 @@ est simulé.
     test_top.py check <dossier> <scénario> <sgtest>     vérifie tx.txt, jtag.txt, r0f.txt
 
 Scénarios (docs/developer/firmware-architecture.md) :
-  sd8       sélecteur sur A1-8 : identité SD8, tunnel 0x53, adresse 02:53:38:<DNA>
+  stg       plage A1-8 : identité STG-1608, passerelles 0x33 et 0x34, adresse 02:53:47:<DNA>
   iox       sélecteur sur A17-24 : identité IOX (l'IOX d'avant, à l'adresse près), puis le
             sélecteur passe sur A1-8 après le choix : une ligne de console, rien ne change
   erreur    sélecteur sur A9-16 : rien sur le réseau, message sur la console
   muet      le MCU n'écrit jamais 0x0E : erreur au bout du délai
   sans-dna  Device DNA illisible : erreur, jamais d'émission
-  sd8-512   comme sd8, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
-  bascule   SD8 maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
+  stg-512   comme stg, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
+  bascule   STG maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
             audio de la première continuent sans trou jusqu'à la date de bascule rendue par
             activate_config, le premier paquet de la seconde porte exactement cette date
 
@@ -44,13 +44,13 @@ SG = b'\x89\x08'
 TAG = b'\x81\x00\xe0\x00'
 
 SCENARIOS = {
-    'sd8': ('-DSEL_POS=0', 'SD8', 0x38),
-    'sd8-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'SD8', 0x38),
+    'stg': ('-DSEL_POS=0', 'STG', 0x47),
+    'stg-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'STG', 0x47),
     'iox': ('-DSEL_POS=2 -DSEL_LATE=0', 'IOX', 0x49),
     'erreur': ('-DSEL_POS=1 -DTAIL_NS=3000000', None, None),
     'muet': ('-DSEL_POS=-1 -DBOOT_NS=8000000 -DTAIL_NS=3000000', None, None),
     'sans-dna': ('-DSEL_POS=0 -DSIM_DNA_ABSENT=1 -DTAIL_NS=3000000', None, None),
-    'bascule': ('-DSEL_POS=0 -DTAIL_NS=3000000', 'SD8', 0x38),
+    'bascule': ('-DSEL_POS=0 -DTAIL_NS=3000000', 'STG', 0x47),
 }
 PAUSE = object()                         # dans la liste des trames : pause (dixièmes de ms)
 
@@ -74,8 +74,13 @@ def frames(sc):
     def req(svc, op, body=b'', dst=mac, cookie=0):
         return dst + C1 + SG + hdr(svc, 0x64 + svc, op, 0x02, cookie) + body
 
-    def tun(sub, data, cookie):
-        return req(2, 0x16, struct.pack('<IHH', 0x53, len(data), sub) + data, cookie=cookie)
+    def gw(pid, sub, data, cookie):
+        return req(2, 0x16, struct.pack('<IHH', pid, len(data), sub) + data, cookie=cookie)
+
+    def stg_frame(cmd, data):            # trame de 52 octets de la passerelle 0x33
+        d = list(data) + [0] * (24 - len(data))
+        fr = bytes([3, cmd]) + b''.join(bytes([2, x]) for x in d) + bytes([2])
+        return fr + bytes([sum(fr[1:51:2]) & 0xFF])
 
     f = [
         ('présence (diffusion)', req(0, 0x06, dst=BCAST, cookie=1), True),
@@ -90,11 +95,12 @@ def frames(sc):
         ('trame pour un autre appareil', req(0, 0x02, dst=mac[:5] + bytes([mac[5] ^ 1]), cookie=10), False),
         ('audio (opcode 0)', BCAST + M + SG + hdr(1, 1, 0x00, 0x00, 11) + bytes(200), False),
     ]
-    if ident == 'SD8':
-        f += [('tunnel : version', tun(0x01, b'', 20), True),
-              ('tunnel : informations', tun(0x10, b'', 21), True),
-              ('tunnel : gain voie 3', tun(0x12, bytes([2, 6]), 22), True),
-              ('tunnel : 48 V', tun(0x13, b'\x05', 23), True)]
+    if ident == 'STG':
+        f += [('passerelle 0x34 : version', gw(0x34, 1, b'', 20), True),
+              ('passerelle 0x33 : informations de carte', gw(0x33, 1, stg_frame(5, []), 21), True),
+              ('passerelle 0x33 : gain entrée 9', gw(0x33, 1, stg_frame(7, [16, 40, 1]), 22), True),
+              ('passerelle 0x33 : 48 V entrée 16', gw(0x33, 1, stg_frame(8, [23, 1]), 23), True),
+              ('passerelle 0x34 : repli d\'horloge', gw(0x34, 6, bytes(range(16)), 26), True)]
     f += [
         ('mise à jour du firmware (refusée)', req(4, 0x02, bytes(16), cookie=24), True),
         ('collision : notre adresse en source', BCAST + mac + SG + hdr(0, 0x64, 0x06, 0x02, 25), False),
@@ -301,8 +307,6 @@ def check(d, sc, bench):
             e = e + bytes(max(0, 60 - len(e)))
             if i == status:                  # compteur d'échantillons : dépend de l'instant
                 e = e[:72] + g[72:76] + e[76:]
-            if names[i] == 'tunnel : informations':      # octet 26 : convertisseurs présents (matériel)
-                e = e[:48 + 26] + g[48 + 26:48 + 27] + e[48 + 27:]
             if i == len(expect) - 1:         # t1 de l'échange : notre compteur
                 e = e[:40] + g[40:44] + e[44:]
             ok = e == g
@@ -338,26 +342,28 @@ def check(d, sc, bench):
             want = [('console : bascules', con.count('en cours') >= 2)]
         elif ident:
             accepted = sum(1 for n, fr, _ in fl if fr[:6] in (mac, BCAST) and 'audio' not in n)
-            want = [('console : mode, identité, adresse', 'sd8-soundgrid V2' in con and 'mode : %s' % ident in con
+            # (la bannière de démarrage n'est pas exigée : la console, 1 024 caractères, a pu tourner)
+            want = [('console : mode, identité, adresse', 'mode : %s' % ident in con
                      and ('identite %s' % ident) in con and 'adresse ' + macs in con),
                     ('console : contrôleur, maître', 'approprie par 0a:00:00:00:00:01' in con and 'esclave de 00:1c:d1:aa:00:01' in con),
                     ('console : collision signalée', 'COLLISION' in con),
                     ('console : mise à jour refusée', 'mise a jour refusee (op 02)' in con),
                     ('adresse (registre MAC)', s['mac'] == macs),
-                    ('mode relu par JTAG', mode == (1 if ident == 'SD8' else 2)),
+                    ('mode relu par JTAG', mode == (1 if ident == 'STG' else 2)),
                     ('trames reçues', s['rx_good'] == accepted and s['rx_bad'] == 0 and s['rx_lost'] == 0),
                     ('trames émises', s['tx_sent'] == len(got)),
                     ('approprié, esclave en synchronisation', s['dbg'][1] >> 4 & 1 == 1 and s['dbg'][1] >> 8 & 3 == 2),
                     # LED : A connecté en erreur (collision) = vert à cet instant ; B relié mais
                     # rien n'y est reçu = hors réseau, éclat rouge (t < 250 ms)
                     ('LED (registre 0x0F lu par le MCU)', r0f & 0x7ffffff0 == 0 and r0f & 0xf == 0b0010 and 'LED A : connecte, en erreur' in con)]
-            if ident == 'SD8':
-                want.append(('console : tunnel', 'tunnel 53 sous 10' in con and 'tunnel 53 sous 12' in con))
+            if ident == 'STG':
+                want.append(('console : passerelles, préamplis', 'prop 33' in con and 'prop 34' in con
+                             and 'preamplis :' in con))
             else:
                 want.append(('sélecteur changé après le choix : ligne seule', 'selecteur change (position 0)' in con
                              and con.count('mode : ') == 1))
         else:
-            msg = {'erreur': 'selecteur en position centrale : A1-8 = SD8, A17-24 = IOX', 'muet': "le MCU n'a pas ecrit 0x0E",
+            msg = {'erreur': 'plage A9-16 : A1-8 = STG 1608, A17-24 = IOX', 'muet': "le MCU n'a pas ecrit 0x0E",
                    'sans-dna': 'Device DNA illisible'}[sc]
             want = [('console : ' + msg, msg in con and 'identite' not in con),
                     ('adresse jamais écrite', s['mac'] == '00:00:00:00:00:00'),

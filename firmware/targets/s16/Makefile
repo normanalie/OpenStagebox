@@ -1,18 +1,16 @@
 # S16 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
 # The bitstream itself needs ISE 14.7: `make firmware DEVICE=s16` at the repository root.
-# The processor program and its host tests are those of the SD8 target, copied unchanged.
+# The processor program and its host tests started as those of the SD8 target; identities: STG-1608 and IOX.
 B := build
 plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
 REPO := ../../..
 PYTHON ?= python3
-HARNESS := $(REPO)/drivers/waves-lv1/tests/host_harness.c
 
 help:
 	@echo "make test             every test below (host and simulation)"
 	@echo "make test-mac        Ethernet MAC bench"
-	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, SD8)"
+	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, STG)"
 	@echo "make test-audioswitch configuration switch of the audio block: nothing cut before the switch date"
-	@echo "make test-tunnel     SD8 0x53 tunnel against the simulated SD8 of the LV1 driver harness"
 	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
 	@echo "make test-cpu        processor self-test: host signature = simulated signature"
 	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
@@ -21,7 +19,7 @@ help:
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top
+test: test-sg test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -101,21 +99,11 @@ HOSTFW := fw/sg.c fw/servo.c fw/util.c
 test-sg:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/sgtest tests/host/sgtest.c $(HOSTFW) -lm
-	@for id in D IOX SD8; do \
+	@for id in D IOX STG; do \
 	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest $$id $$s || exit 1; done; \
 	done
 	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=1 -DSG_MAX_RX=1 -o $(B)/host/sgtest_1x1 tests/host/sgtest.c $(HOSTFW) -lm
-	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 SD8 $$s || exit 1; done
-
-# 0x53 tunnel against sim_tunnel, the simulated SD8 of the LV1 driver harness; 2 and 4 sample rates.
-test-tunnel:
-	@mkdir -p $(B)/host
-	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/sgtest tests/host/sgtest.c $(HOSTFW) -lm
-	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_r2 tests/host/sgtest.c $(HOSTFW) -lm
-	sed -n '/---------- SD8 simulé/,/---------- rappels de LV1/p' $(HARNESS) > $(B)/host/sim_tunnel.inc
-	@grep -q 'sim_tunnel(void' $(B)/host/sim_tunnel.inc
-	cc -O1 -Wall -Wextra -I$(B)/host -o $(B)/host/tunnelref tests/host/tunnelref.c -lm
-	$(PYTHON) tests/host/test_tunnel.py $(B)/host/sgtest $(B)/host/sgtest_r2 $(B)/host/tunnelref
+	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 STG $$s || exit 1; done
 
 # Operating mode from the output selector, address from the Device DNA, LED patterns.
 test-mode:
@@ -125,7 +113,7 @@ test-mode:
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= sd8 sd8-512 iox erreur muet sans-dna bascule
+TOP_SCENARIOS ?= stg stg-512 iox erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
 	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"
@@ -145,4 +133,4 @@ fw:
 clean:
 	rm -rf build
 
-.PHONY: help test test-audio test-servo test-sg test-tunnel test-mode test-top test-mac test-cpu fw clean
+.PHONY: help test test-audio test-servo test-sg test-mode test-top test-mac test-cpu fw clean

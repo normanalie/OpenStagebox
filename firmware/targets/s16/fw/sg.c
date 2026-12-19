@@ -34,16 +34,18 @@ static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
 #define SERVICES_IOX { 0, 1, 2, 4, 6, 9, 10, 16 }
 
-/* SD8 : vendeur 11 (Music Tribe), appareil 216 ; version annoncée 1.1.1, égale à
- * VERSION_FIRMWARE de drivers/waves-lv1/bundle/make_bundle.py (le module livre le .wfi de cette version). */
-const struct sg_identity sg_id_sd8 = {
-    .name = "SD8 ", .name_len = 4, .nservices = 8, .services = SERVICES_IOX,
-    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 1, 1, 1, 0 },
-    .words = { 0, 26, 11, 216, 0xabcd, 2, 11, 216, 1 },
-    .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
-    .inputs = 8, .outputs = 8, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },
-    .prop_id = 0, .prop_value = 0, .prop_default = 0, .prop_echo = 0, .prop_gateway = 1,
-    .tunnel = TUN_SD8, .mac_mode = 0x38, .hw_limits = 1,
+/* SoundStudio STG-1608 : vendeur 14, appareil 2. Version annoncée 1.17.31 : celle du firmware
+ * que LV1 livre pour ce modèle, sinon il propose une mise à jour. 18 entrées (16 micro, puis AES
+ * G et D, muettes) et 12 sorties (8 lignes, casque G et D, AES G et D) : XLR 1 à 8 = lignes 1 à 8,
+ * casque et AES non rendus. Mots 0, 1, 4, 5, 8, fw_a et nom de présence : comme l'IOX (hypothèse). */
+const struct sg_identity sg_id_stg = {
+    .name = "STG 1608 ", .name_len = 9, .nservices = 8, .services = SERVICES_IOX,
+    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 17, 31, 26, 0 },
+    .words = { 0, 26, 14, 2, 0xabcd, 2, 14, 2, 1 },
+    .build = "Dec 19 2026, 12:00:00 (s16-soundgrid)", .pad4 = 1,
+    .inputs = 18, .outputs = 12, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },
+    .prop_id = 0x34, .prop_value = 1, .prop_default = 1, .prop_echo = 1, .prop_gateway = 1,
+    .tunnel = TUN_STG, .mac_mode = 0x47, .hw_limits = 1,
 };
 
 /* IOX : valeurs déduites du module et du firmware IOX (version 1.17.26) et de l'IOC. Sortie IOX
@@ -54,7 +56,7 @@ const struct sg_identity sg_id_iox = {
     .name = "IOX ", .name_len = 4, .nservices = 8, .services = SERVICES_IOX,
     .fw_a = { 1, 13, 6, 1 }, .fw_b = { 17, 26, 26, 0 },
     .words = { 0, 26, 2, 8, 0xabcd, 2, 2, 8, 1 },
-    .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
+    .build = "Dec 19 2026, 12:00:00 (s16-soundgrid)", .pad4 = 1,
     .inputs = 12, .outputs = 10, .dac_out = { 0, 1, 2, 3, 4, 5, 8, 9 },
     .prop_id = 0x0a, .prop_value = 2, .prop_default = 1, .prop_echo = 1, .prop_gateway = 1,
     .tunnel = TUN_IOX, .mac_mode = 0x49, .hw_limits = 1,
@@ -465,26 +467,42 @@ void sg_preamp_msg(uint32_t w[15])
     w[0] = 1u | 15u << 8 | (~c & 0xffffu) << 16;
 }
 
-/* Réponse du « micro-contrôleur » de l'IOX à une trame de la passerelle 0x09. Rend 0 si la
- * trame n'est pas une demande d'informations de carte : elle est alors renvoyée telle quelle, ce
- * que le module attend de toutes les commandes de réglage (il compare la réponse à sa demande). */
-static unsigned tunnel_iox(const uint8_t *in, unsigned len, uint8_t *out)
+/* Réponse du « micro-contrôleur » d'une passerelle : IOX (0x09, trames de 20 octets) ou STG-1608
+ * (0x33, 52 octets). Applique les commandes de gain et de 48 V ; rend 0 si la trame n'est pas une
+ * demande d'informations de carte : elle est alors renvoyée telle quelle, ce que le module attend
+ * de toutes les commandes de réglage (il compare la réponse à sa demande). */
+static unsigned tunnel_micro(int stg, const uint8_t *in, unsigned len, uint8_t *out)
 {
-    static const uint8_t info[8] = IOX_CARD_INFO;
+    static const uint8_t iox_info[8] = IOX_CARD_INFO, stg_info[8] = STG_CARD_INFO;
+    if (len != (stg ? STG_FRAME : 20u) || in[0] != 0x03) return 0;
+    unsigned cmd = in[1], d0 = in[3], d1 = in[5];
+    if (stg) {
+        d0 -= STG_HW_IN0;                                /* voie matérielle 8 à 23 -> entrée 0 à 15 */
+        if (cmd == STG_CMD_GAIN && d0 < SG_NPRE) {       /* d1 en dB, 0 à 60 ; pas au plus proche */
+            pre_stepm1[d0] = (uint8_t)(sg_gain_step(40 + 2 * d1) - 1u);
+            sg_preamp_changed();
+        }
+        if (cmd == STG_CMD_PHANTOM && d0 < SG_NPRE) {
+            if (d1) pre_phantom |= (uint16_t)(1u << d0); else pre_phantom &= (uint16_t)~(1u << d0);
+            sg_preamp_changed();
+        }
+        if (cmd != STG_CMD_CARD_INFO) return 0;
+    } else {
+        if (cmd == 0x45 && d0 < SG_NPRE) {               /* gain : d0 voie, d1 = 40 + 2 dB */
+            pre_stepm1[d0] = (uint8_t)(sg_gain_step(d1) - 1u);
+            sg_preamp_changed();
+        }
+        if (cmd == 0x40) {                               /* 48 V : masque des entrées 1 à 8 */
+            pre_phantom = (uint16_t)((pre_phantom & 0xff00u) | d0);
+            sg_preamp_changed();
+        }
+        if (cmd != IOX_CMD_CARD_INFO) return 0;
+    }
+    memcpy(out, in, len);                                /* octets de contrôle et commande */
     unsigned sum = 0;
-    if (len == 20 && in[0] == 0x03 && in[1] == 0x45 && in[3] < SG_NPRE) {     /* gain : d0 voie, d1 = 40 + 2 dB */
-        pre_stepm1[in[3]] = (uint8_t)(sg_gain_step(in[5]) - 1u);
-        sg_preamp_changed();
-    }
-    if (len == 20 && in[0] == 0x03 && in[1] == 0x40) {                         /* 48 V : masque, voie 0 = bit 0 */
-        pre_phantom = (uint16_t)((pre_phantom & 0xff00u) | in[3]);
-        sg_preamp_changed();
-    }
-    if (len != 20 || in[0] != 0x03 || in[1] != IOX_CMD_CARD_INFO) return 0;
-    memcpy(out, in, len);                                /* octets de contrôle et argument */
-    for (unsigned i = 0; i < 8; i++) out[3 + 2 * i] = info[i];      /* données : octets de rang impair */
-    for (unsigned i = 1; i < 19; i += 2) sum += out[i];
-    out[19] = (uint8_t)sum;
+    for (unsigned i = 0; 3 + 2 * i < len - 1; i++) out[3 + 2 * i] = i < 8 ? (stg ? stg_info : iox_info)[i] : 0;
+    for (unsigned i = 1; i < len - 1; i += 2) sum += out[i];
+    out[len - 1] = (uint8_t)sum;
     return len;
 }
 
@@ -498,49 +516,6 @@ static void meters(const sg_t *s, uint8_t *d, unsigned first_out)
     for (unsigned i = 0; i < 8; i++) put32(d + 16 + 4 * (first_out + s->id->dac_out[i]), sg_meter(SG_NIN + i));
 }
 
-/* Bloc d'état des préamplis du tunnel du SD8 : pas de gain des entrées 1 à 8, masque 48 V. */
-static unsigned sd8_state(uint8_t *d)
-{
-    memset(d, 0, 16);
-    for (unsigned i = 0; i < 8; i++) d[i] = PRE_STEP(i);
-    d[8] = (uint8_t)pre_phantom;
-    return 16;
-}
-
-/* Tunnel du SD8, propriété 0x53 (docs/protocols/soundgrid/sd8-tunnel.md ; référence : sim_tunnel
- * de drivers/waves-lv1/tests/host_harness.c). `tx` : données de la requête ; la réponse est écrite dans `d`,
- * sa longueur rendue. */
-static unsigned tunnel_sd8(const sg_t *s, unsigned sub, const uint8_t *tx, unsigned n, uint8_t *d)
-{
-    switch (sub) {
-    case 0x01: put32(d, SD8_TUNNEL_VERSION); return 4;
-    case 0x04: meters(s, d, 8); return METER_LEN;
-    case 0x06: memcpy(d, tx, n); return n;               /* table de repli d'horloge : écho */
-    case 0x10:
-        memset(d, 0, 32);
-        memcpy(d, "SD8", 4);
-        put16(d + 4, SD8_TUNNEL_VERSION);                /* puis révision de carte 0 = rev A */
-        memcpy(d + 8, s->id->fw_b, 4);
-        sg_dna(d + 12);
-        d[20] = 8; d[21] = 8; d[22] = 0; d[23] = 19;
-        d[24] = 0xff; d[25] = 0xc0;                      /* 48 V sur 1 à 8, Hi-Z sur 7 et 8 */
-        d[26] = (uint8_t)sg_board_ok();
-        return 32;
-    case 0x12:                                           /* paires (voie 0 à 7, pas 0 à 19) */
-        for (unsigned i = 0; i + 1 < n; i += 2)
-            if (tx[i] < 8) pre_stepm1[tx[i]] = (uint8_t)((tx[i + 1] > 19 ? 19 : tx[i + 1]) - 1u);
-        if (n >= 2) sg_preamp_changed();
-        return sd8_state(d);
-    case 0x13:                                           /* masque 48 V, bit i = entrée i + 1 */
-        if (n >= 1) { pre_phantom = (uint16_t)((pre_phantom & 0xff00u) | tx[0]); sg_preamp_changed(); }
-        return sd8_state(d);
-    case 0x11: return sd8_state(d);
-    default:
-        con_puts("tunnel 53 : inconnue "); con_hex(sub, 2); con_puts(" lg "); con_hex(n, 2); con_putc('\n');
-        return 0;
-    }
-}
-
 static uint8_t *body_property(sg_t *s, uint8_t *b, const uint8_t *q, unsigned qlen)
 {
     const struct sg_identity *id = s->id;
@@ -548,16 +523,9 @@ static uint8_t *body_property(sg_t *s, uint8_t *b, const uint8_t *q, unsigned ql
     const uint8_t *data = 0; unsigned dlen = 0;
     uint8_t def[4];
     if (len > qlen - 8) len = qlen - 8;
-    if (id->tunnel == TUN_SD8 && pid == SD8_TUNNEL_PROP) {
-        /* Niveaux lus dix fois par seconde (panneau ouvert) : non journalisés. */
-        if (flags != 0x04) { con_puts("tunnel 53 sous "); con_hex(flags, 2); con_puts(" lg "); con_hex(len, 2); con_putc('\n'); }
-        dlen = tunnel_sd8(s, flags, q + 8, len, b + 12);
-        put32(b, OK); put32(b + 4, pid); put16(b + 8, dlen); put16(b + 10, flags);
-        return b + 12 + dlen;
-    }
-    if (id->tunnel == TUN_IOX && pid == IOX_METER_PROP && flags == IOX_METER_SUB) {
-        /* Niveaux de l'IOX, lus en continu : sorties à partir de la voie 12 (disposition des
-         * sorties supposée, non vérifiée). Non journalisé. */
+    if (id->tunnel && pid == id->prop_id && flags == METER_SUB) {
+        /* Niveaux (passerelle FPGA de l'IOX ou de la STG), lus en continu : sorties à partir de la
+         * voie `inputs` (12 ou 18 ; disposition des sorties supposée, non vérifiée). Non journalisé. */
         put32(b, OK); put32(b + 4, pid); put16(b + 8, METER_LEN); put16(b + 10, flags);
         meters(s, b + 12, id->inputs);
         return b + 12 + METER_LEN;
@@ -565,18 +533,19 @@ static uint8_t *body_property(sg_t *s, uint8_t *b, const uint8_t *q, unsigned ql
     con_puts("prop "); con_hex(pid, 2); con_puts(" drapeaux "); con_hex(flags, 2); con_puts(" lg "); con_hex(len, 2);
     for (unsigned i = 0; i < len && i < 20; i++) { con_putc(i ? ' ' : ':'); con_hex(q[8 + i], 2); }
     con_putc('\n');
-    /* Passerelles (IOX, SD8) : pas de propriétés mémorisées ; chaque identifiant est une
-     * passerelle et le champ « drapeaux » une sous-commande. IOX : une commande avec donnée est
+    /* Passerelles (IOX, STG) : pas de propriétés mémorisées ; chaque identifiant est une
+     * passerelle et le champ « drapeaux » une sous-commande. Une commande avec donnée est
      * renvoyée telle quelle, une lecture sans donnée rend la version du protocole. Rien n'est
      * conservé : mémoriser la sous-commande 8 (valeur 1) faisait relire 1 à la place de la
-     * version, et LV1 déclarait alors l'appareil incompatible. SD8 : réponse vide. */
+     * version, et LV1 déclarait alors l'appareil incompatible. */
     struct sg_prop *e = 0;
     if (!id->prop_gateway) {
         if (flags & 8) prop_store(s, pid, q + 8, len);
         e = prop_find(s, pid);
     }
-    uint8_t tun[SG_PROPLEN];
-    if (id->tunnel == TUN_IOX && pid == IOX_TUNNEL_PROP && len && len <= SG_PROPLEN && tunnel_iox(q + 8, len, tun)) {
+    uint8_t tun[STG_FRAME];
+    int stg = id->tunnel == TUN_STG;
+    if (id->tunnel && pid == (stg ? STG_TUNNEL_PROP : IOX_TUNNEL_PROP) && tunnel_micro(stg, q + 8, len, tun)) {
         data = tun; dlen = len;
     } else if (id->prop_echo && len && (id->prop_gateway || !(flags & 8))) { data = q + 8; dlen = len; }   /* bloc : renvoyé tel quel */
     else if (e && e->len) { data = e->data; dlen = e->len; }

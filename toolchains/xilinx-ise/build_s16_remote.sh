@@ -8,7 +8,7 @@
 # give S16 its own ISE_DIR when local.env names the SD8 folder, to build both in parallel.
 #   OUT       results (default build/firmware/s16/ise)
 #   RATES     2 (default) or 4: sample rates announced to the network
-#   IDENTITY  empty: SD8 and IOX chosen by the output selector, as on the SD8 (temporary); D: test image
+#   IDENTITY  empty: STG-1608 and IOX, chosen by the output range in register 0x0E; D: test image
 #   FWDEFS    extra firmware definitions, for a test image
 # Produces top.bit (start-up on the JTAG clock) and top.svf for volatile JTAG loading only: no USB update
 # file is made for the S16, and this .bit must not be written to its flash.

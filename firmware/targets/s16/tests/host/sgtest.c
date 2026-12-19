@@ -1,6 +1,6 @@
 /* Banc hôte du plan de contrôle : lit des commandes sur l'entrée standard, écrit ce que sg.c émet.
  *
- *   sgtest [D|IOX|SD8 [adresse MAC en hexadécimal]]       (IOX et 02:53:44:38:00:01 par défaut)
+ *   sgtest [D|IOX|STG [adresse MAC en hexadécimal]]       (IOX et 02:53:44:38:00:01 par défaut)
  *
  *   H <st> <ms> <trame en hexadécimal>   une trame reçue
  *   T <st> <ms>                          un appel périodique
@@ -8,7 +8,9 @@
  * Pour chaque commande : une ligne « F <hex> » par trame émise, « R <fréquence> » à chaque
  * changement de fréquence, puis une ligne « . ». La console du firmware va sur la sortie
  * d'erreur si SGTEST_CONSOLE est défini. SGTEST_METERS : crêtes de référence (celles de sim_tunnel,
- * drivers/waves-lv1/tests/host_harness.c) au lieu de zéro ; SGTEST_DNA : Device DNA en hexadécimal.
+ * drivers/waves-lv1/tests/host_harness.c) au lieu de zéro ; SGTEST_DNA : Device DNA en hexadécimal ;
+ * SGTEST_PREAMP : après chaque trame reçue, une ligne « P <hex> » (octets des 16 voies du message de
+ * type 1 vers le MCU).
  */
 #include <math.h>
 #include <stdio.h>
@@ -17,7 +19,7 @@
 #include "sg.h"
 #include "identity.h"
 
-static int show_console;
+static int show_console, show_preamp;
 static sg_t dev;
 
 void con_putc(char c) { if (show_console) fputc(c, stderr); }
@@ -53,8 +55,9 @@ int main(int argc, char **argv)
     static uint8_t frame[2048];
     show_console = getenv("SGTEST_CONSOLE") != NULL;
     ref_meters = getenv("SGTEST_METERS") != NULL;
+    show_preamp = getenv("SGTEST_PREAMP") != NULL;
     if (getenv("SGTEST_DNA")) dna = strtoull(getenv("SGTEST_DNA"), 0, 16);
-    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "SD8") ? &sg_id_sd8 : &sg_id_iox;
+    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "STG") ? &sg_id_stg : &sg_id_iox;
     if (argc > 1 && !strcmp(argv[1], "D")) memcpy(mac, "\x00\x1c\xd1\xfd\x00\x01", 6);
     if (argc > 2) for (int i = 0; i < 6; i++) { unsigned b; sscanf(argv[2] + 2 * i, "%2x", &b); mac[i] = (uint8_t)b; }
     sg_init(&dev, mac, id);
@@ -66,6 +69,13 @@ int main(int argc, char **argv)
             while (n < sizeof frame && sscanf(h, "%2x", &byte) == 1) { frame[n++] = (uint8_t)byte; h += 2; }
             now_st_host = st;
             sg_handle(&dev, frame, n, st, ms);
+            if (show_preamp) {                           /* message de type 1 : octets des 16 voies */
+                uint32_t w[15];
+                sg_preamp_msg(w);
+                printf("P ");
+                for (int i = 0; i < 16; i++) printf("%02x", (unsigned)(w[2 + i / 4] >> (8 * (i % 4)) & 0xff));
+                putchar('\n');
+            }
         } else if (line[0] == 'T') {
             now_st_host = st;
             sg_tick(&dev, st, ms);

@@ -4,7 +4,7 @@
     test_mode.py <fwtest>
 
  - Choix du mode : attente d'une écriture de 0x0E, puis 1 s sans changement des bits 15:14 ;
-   A1-8 = SD8, A17-24 = IOX, A9-16 et 11 = erreur ; sans écriture au bout de 15 s : erreur.
+   A1-8 = STG-1608, A17-24 = IOX, A9-16 et 11 = erreur ; sans écriture au bout de 15 s : erreur.
  - Adresse : 02:53:<mode>:<24 bits de poids faible du CRC-32 des 8 octets petit-boutistes du DNA>,
    calculée ici avec zlib.
  - LED : modèle indépendant du tableau des motifs, comparé sur des états et instants tirés au
@@ -13,7 +13,7 @@
 """
 import random, subprocess, sys, zlib, struct
 
-WAIT, SD8, IOX, ERR_SEL, ERR_MCU = 0, 1, 2, 3, 4
+WAIT, STG, IOX, ERR_SEL, ERR_MCU = 0, 1, 2, 3, 4
 
 
 def run(prog, lines):
@@ -25,7 +25,7 @@ def mode_cases():
     """(nom, [(écritures, 0x0E, ms)], mode attendu après chaque pas)"""
     c = []
     c.append(('MCU muet', [(0, 0, t) for t in (0, 5000, 14999, 15000)], [WAIT, WAIT, WAIT, ERR_MCU]))
-    c.append(('A1-8', [(1, 0x00000000, 100), (1, 0, 1099), (1, 0, 1100)], [WAIT, WAIT, SD8]))
+    c.append(('A1-8', [(1, 0x00000000, 100), (1, 0, 1099), (1, 0, 1100)], [WAIT, WAIT, STG]))
     c.append(('A17-24 (bit 17 du modèle posé)', [(1, 0x00028000, 20), (1, 0x00028000, 1019), (1, 0x00028000, 1020)], [WAIT, WAIT, IOX]))
     c.append(('A9-16', [(1, 0x00024000, 20), (1, 0x00024000, 1020)], [WAIT, ERR_SEL]))
     c.append(('11 (impossible)', [(1, 0x0000c000, 20), (1, 0x0000c000, 1020)], [WAIT, ERR_SEL]))
