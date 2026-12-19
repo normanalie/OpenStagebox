@@ -109,12 +109,13 @@ static unsigned fpp(const uint32_t *r, unsigned t)
 }
 
 /* Samples that the packets sent together at one date take on the wire, rounded up: preamble,
- * 48 bytes of header, the samples (4 bytes each), check sequence and gap, at 100 Mb/s. */
+ * 48 bytes of header, the samples (4 bytes each; a packet with no channel is padded to 60 bytes),
+ * check sequence and gap, at 100 Mb/s. */
 static uint32_t wire(const uint32_t *r, uint32_t rate)
 {
     uint32_t bytes = 0;
     for (unsigned t = 0; t < SG_HW_TX; t++)
-        if (r[8 + t] & 0x10) bytes += 8 + 48 + 4 * (r[8 + t] & 15) * fpp(r, t) + 4 + 12;
+        if (r[8 + t] & 0x10) bytes += 8 + 48 + ((r[8 + t] & 15) ? 4 * (r[8 + t] & 15) * fpp(r, t) : 12) + 4 + 12;
     return (bytes * (rate / 100) + 124999) / 125000;
 }
 
