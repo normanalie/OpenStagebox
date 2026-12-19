@@ -90,6 +90,12 @@ NET "u2rx_mcu" LOC = T12 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "ad_reset" LOC = C7  | IOSTANDARD = LVCMOS33 | DRIVE = 16 | SLEW = SLOW;
 NET "da_reset" LOC = N3  | IOSTANDARD = LVCMOS33 | DRIVE = 12 | SLEW = SLOW;
 
+# ---- VU-mètre de façade : 74HC595 de la carte de façade (SER, SRCLK, RCLK), seul sur ces billes.
+# Sorties comme l'officiel : LVCMOS33, 6 mA, pente lente.
+NET "met_sdo" LOC = A4 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "met_sck" LOC = B4 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "met_cs"  LOC = A3 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+
 # ---- écritures JTAG (USER2) : horloges de la chaîne de test, resynchronisées
 NET "drck2" TNM_NET = "gjtag";
 NET "upd" TNM_NET = "gjtag";

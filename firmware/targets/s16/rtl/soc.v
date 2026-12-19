@@ -34,6 +34,8 @@ module soc #(parameter CLK_HZ = 16000000)(
     output reg mcu_run = 0,
     // sélecteur de sorties (écritures du registre 0x0E du MCU), Device DNA, motifs des LED
     input [15:0] mcu_r0e_n, input [56:0] dna, input dna_done, output reg [3:0] led = 0,
+    // VU-mètre de façade : motif des 8 LED (rtl/front_meter.v)
+    output reg [7:0] fmeter = 0,
     // console : mémoire de 1024 caractères relue par JTAG
     output reg [15:0] con_count = 0, input con_clk, input [9:0] con_ra, output [7:0] con_rd);
 
@@ -156,6 +158,7 @@ module soc #(parameter CLK_HZ = 16000000)(
             6'd20: mb_go <= mem_wdata[0];
             6'd22: mcu_run <= mem_wdata[0];
             6'd24: led <= mem_wdata[3:0];
+            6'd27: fmeter <= mem_wdata[7:0];
             default: ;
         endcase
         case (mem_addr[7:2])
@@ -180,6 +183,7 @@ module soc #(parameter CLK_HZ = 16000000)(
             6'd24: reg_q <= {28'b0, led};
             6'd25: reg_q <= dna[31:0];
             6'd26: reg_q <= {dna_done, 6'b0, dna[56:32]};
+            6'd27: reg_q <= {24'b0, fmeter};
             default: reg_q <= 32'h0;
         endcase
     end

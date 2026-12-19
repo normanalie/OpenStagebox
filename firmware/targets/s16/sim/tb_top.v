@@ -46,6 +46,11 @@ module tb_top;
     wire adc_mclk, adc_bclk, adc_fs, dac_mclk, dac_bclk, dac_fs, dac_d0;
     wire mdio; pullup (mdio);            // pas de PHY : tous les registres lus valent FFFF (lien établi)
     wire [1023:0] dbg;
+    // VU-mètre de façade : modèle de 74HC595 (décalage sur SCK, recopie sur le front montant du verrou)
+    wire met_sdo, met_sck, met_cs;
+    reg [7:0] met_sr = 0, met_q = 0; integer met_n = 0;
+    always @(posedge met_sck) met_sr = {met_sr[6:0], met_sdo};
+    always @(posedge met_cs) if ($realtime > 1) begin met_q = met_sr; met_n = met_n + 1; end
 
     // Modèle de la PLL : PLL_MUL fois le word clock reçu, période recalculée à chaque front.
     wire pll_in, pll_cs_n, pll_din, pll_sck;
@@ -65,6 +70,7 @@ module tb_top;
         .dac_mclk(dac_mclk), .dac_bclk(dac_bclk), .dac_fs(dac_fs), .dac_d0(dac_d0),
         .u2tx_mcu(u2tx), .u2rx_mcu(u2rx), .ado_tx(ado_tx), .da_tx(da_tx), .ado_rx(ado_rx), .da_rx(da_rx),
         .ad_reset(ad_reset), .da_reset(da_reset),
+        .met_sdo(met_sdo), .met_sck(met_sck), .met_cs(met_cs),
         .sim_clk100(clk100), .sim_clk16(clk16), .sim_dbg(dbg),
         .sim_drck(drck), .sim_shift(shift), .sim_tdo(tdo));
 
@@ -223,11 +229,11 @@ module tb_top;
             n = rx[pos] | rx[pos + 1] << 8;
         end
         #(`TAIL_NS - 2000000);           // laisser tourner le travail périodique (échanges d'horloge)
-        nfs = 0; #2000000;               // trames TDM sur 2 ms
+        nfs = 0; met_n = 0; #2000000;    // trames TDM et envois vers le VU-mètre sur 2 ms
         fr = $fopen("s16.txt", "w");
-        $fwrite(fr, "version %08x\npll %0d %h %0d\ntx %0d %0d\nrx %0d\nreset %b %b %0d\nfs %0d\ndiv4 %0d\nclocks %0d\n",
+        $fwrite(fr, "version %08x\npll %0d %h %0d\ntx %0d %0d\nrx %0d\nreset %b %b %0d\nfs %0d\ndiv4 %0d\nclocks %0d\nmeter %02x %02x %0d\n",
                 ver, pll_bits, pll_rx[47:0], pll_glitch, tx_bad, tx_edges, rx_bad, rst_before, rst_after, rst_diff,
-                nfs, dut.div4, nclk);
+                nfs, dut.div4, nclk, met_q, dut.fmeter, met_n);
         $fclose(fr);
         mcu_rd(32'h0F, r0f);
         fr = $fopen("r0f.txt", "w"); $fwrite(fr, "%08x\n", r0f); $fclose(fr);

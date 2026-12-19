@@ -16,6 +16,7 @@
 //  - convertisseurs (rtl/audio/adda.v) : horloges ADC et DAC sur deux jeux de billes, BCLK =
 //    MCLK = 256 x Fs quel que soit le rapport de la PLL (512 ou 1024 x Fs, mesuré) ; deux lignes
 //    de données ADC, B6 (IN 1-8) et A6 (IN 9-16), créneaux remis dans l'ordre des entrées ;
+//  - VU-mètre de façade (rtl/front_meter.v) : un 74HC595 sur A4, B4, A3, motif du firmware ;
 //  - état, console du firmware et lignes série relus par JTAG (USER1, 15 360 bits ; les 13 312
 //    premiers ont la disposition de la cible SD8) ; registres de mise au point écrits par JTAG (USER2).
 // Toutes les autres billes restent des entrées (tirage vers le bas, réglage de BitGen).
@@ -38,7 +39,9 @@ module top #(
     output dac_mclk, output dac_bclk, output dac_fs, output dac_d0,
     // cartes filles : UART2 du MCU recopiée, retours, resets de leurs microcontrôleurs
     input u2tx_mcu, output u2rx_mcu, output ado_tx, output da_tx, input ado_rx, input da_rx,
-    output ad_reset, output da_reset
+    output ad_reset, output da_reset,
+    // VU-mètre de façade : 74HC595 (données A4, horloge B4, verrou A3)
+    output met_sdo, output met_sck, output met_cs
 `ifdef SIM
     , input sim_clk100, input sim_clk16, output [1023:0] sim_dbg,
     input sim_drck, input sim_shift, output sim_tdo
@@ -287,6 +290,7 @@ module top #(
     wire trap;
     wire [15:0] con_count;
     wire [7:0] con_rd;
+    wire [7:0] fmeter;
     soc cpu (.clk(clk16), .resetn(resetn), .trap(trap),
              .rx_avail(rx_avail), .rx_len(rx_len), .rx_ts(rx_ts),
              .rx_addr(rx_addr), .rx_data(rx_data), .rx_pop(rx_pop),
@@ -298,7 +302,14 @@ module top #(
              .mb_we(mb_we), .mb_a(mb_a), .mb_wd(mb_wd), .mb_go(mb_go), .mb_full(mb_full),
              .mb_acks(mb_acks), .jregs(jregs), .adda_frames(adda_frames), .mcu_run(mcu_run),
              .mcu_r0e_n(r0e_n), .dna(dna), .dna_done(dna_done), .led(led),
-             .mcu_r0e(r0e), .dbg(cdbg), .con_count(con_count), .con_clk(drck), .con_ra(xn[12:3]), .con_rd(con_rd));
+             .mcu_r0e(r0e), .dbg(cdbg), .con_count(con_count), .con_clk(drck), .con_ra(xn[12:3]), .con_rd(con_rd),
+             .fmeter(fmeter));
+
+    // ---------------------------------------------------------------- VU-mètre de façade
+    // Motif calculé par le firmware (R_FMETER) ; registre JTAG 3 : bits 7:0 motif forcé, bit 8
+    // forçage, bit 9 polarité inversée, bit 10 ordre Q0 <-> Q7 (rtl/front_meter.v).
+    front_meter fm (.clk(clk16), .pattern(fmeter), .ctl(jregs[96 +: 11]),
+                    .sdo(met_sdo), .sck(met_sck), .cs(met_cs));
 
     // ---------------------------------------------------------------- audio
     // Convertisseurs. j0[12] : boucle locale ADC -> DAC ; j0[13] : carré de 1 kHz à -20 dB sur
@@ -363,8 +374,8 @@ module top #(
     // Chaîne USER2 (écriture) : 35 bits {adresse[2:0], valeur[31:0]}, bit de poids faible en
     // premier ; la valeur est recopiée dans le registre jregs[adresse] à la mise à jour.
     // Registre 0 : réglages des convertisseurs (1 au départ : MSB un BCLK après FS) ; 1 et 2 :
-    // lus par le firmware (commande de préampli, signal de test vers le réseau) ; voir
-    // tools/diagnostics/sd8_poke.py.
+    // lus par le firmware (commande de préampli, signal de test vers le réseau) ; 3 : VU-mètre de
+    // façade (polarité, ordre, motif forcé) ; voir tools/diagnostics/sd8_poke.py.
     reg [34:0] jhold = 0;
     reg jt = 0;
 `ifdef SIM

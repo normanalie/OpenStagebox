@@ -22,7 +22,7 @@ S=$OUT/src
 rm -rf "$OUT"
 mkdir -p "$S"
 make -s -C $T/fw B="$(cd "$OUT" && pwd)/fw" IDENTITY="${IDENTITY:-}" RATES="${RATES:-2}" FWDEFS="${FWDEFS:-}"
-cp $T/rtl/top.v $T/rtl/soc.v $T/rtl/dna.v $T/rtl/cpu/rv32i.v $T/rtl/eth/*.v $T/rtl/mcu/*.v $T/rtl/audio/*.v \
+cp $T/rtl/top.v $T/rtl/soc.v $T/rtl/dna.v $T/rtl/front_meter.v $T/rtl/cpu/rv32i.v $T/rtl/eth/*.v $T/rtl/mcu/*.v $T/rtl/audio/*.v \
    $T/ise/top.prj $T/ise/top.xst $T/ise/build.bat $T/ise/impact_svf.txt "$S"/
 cp $T/constraints/s16.ucf "$S"/top.ucf
 cp "$OUT"/fw/fw.hex "$OUT"/fw/fw1.hex "$S"/     # ISE reads them next to the sources

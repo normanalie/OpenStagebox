@@ -25,7 +25,8 @@ Les réponses émises sur le fil doivent être celles du même firmware compilé
 Dans chaque scénario, propre au S16 (s16.txt et fin de la chaîne JTAG) : version 0x80030002 lue
 par le MCU, PLL programmée seulement avec 0x0B = 2, recopie de P11 sur C6 et L2 et journal de P11,
 retours A7 et L1 vers T12, resets des cartes suivant le bit 28 de 0x0E, 48 trames TDM par
-milliseconde quel que soit le rapport de la PLL, MCLK = BCLK et horloges ADC = DAC.
+milliseconde quel que soit le rapport de la PLL, MCLK = BCLK et horloges ADC = DAC, VU-mètre de
+façade envoyé au 74HC595 toutes les millisecondes (éteint : les entrées simulées sont muettes).
 Le firmware est compilé avec des délais réduits (choix figé après 2 ms stables, MCU muet après
 6 ms) : voir le Makefile.
 """
@@ -252,7 +253,9 @@ def check_s16(d, sc, v):
             ('MCLK = BCLK, horloges ADC = DAC', r['clocks'] == ['0']),
             ('resets des deux cartes identiques', r['reset'][2] == '0'),
             ('A7 & L1 vers T12', r['rx'] == ['0']),
-            ('P11 recopiée sur C6 et L2', r['tx'][0] == '0')]
+            ('P11 recopiée sur C6 et L2', r['tx'][0] == '0'),
+            ('VU-mètre : 2 envois en 2 ms, entrées muettes = barre éteinte (actif bas : Q = ff)',
+             r['meter'] == ['ff', '00', '2'])]
     if mcu:
         want += [('version lue par le MCU : 80030002', r['version'] == ['80030002']),
                  ('PLL : octets de 0x0B = 2 seulement, rien hors sélection',
