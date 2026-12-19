@@ -1,0 +1,6 @@
+setMode -bs
+setCable -port svf -file "top.svf"
+addDevice -p 1 -file "top.bit"
+program -p 1
+closeCable
+quit
