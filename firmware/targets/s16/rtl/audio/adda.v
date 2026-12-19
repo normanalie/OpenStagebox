@@ -1,5 +1,5 @@
-// Liaison série avec les convertisseurs du S16 : CS5368 (ADC, une carte d'entrée de 8 voies à
-// cette étape) et CS4385 (DAC, 8 voies), tous esclaves, format TDM, même trame que sur le SD8.
+// Liaison série avec les convertisseurs du S16 : deux CS5368 (ADC, une ligne de données de 8 voies
+// chacun) et CS4385 (DAC, 8 voies), tous esclaves, format TDM, même trame que sur le SD8.
 //
 // Différences avec la cible SD8 :
 //  - deux jeux d'horloges, ADC (MCLK, BCLK, FS) et DAC (MCLK, BCLK, FS), mêmes signaux, chacun
@@ -17,19 +17,24 @@
 // Le FPGA change FS et la donnée du DAC sur le front descendant de BCLK ; il lit l'ADC à la fin
 // du créneau (juste avant le front descendant suivant), ou au milieu si cfg[1].
 //
-// Échange avec le domaine 16 MHz : à chaque fin de trame les 8 échantillons de l'ADC sont
+// The two ADC data lines share the ADC clocks and are read on the same edges. Line i fills
+// adc[192*i +: 192] in S16 input order: on both lines the first input of the board is in the
+// last slot (IN 1 = line 0 slot 7, IN 8 = line 0 slot 0, IN 9 = line 1 slot 7; seen on an S16),
+// so channel k of a line (adc[192*i + 24*k +: 24]) is its slot 7 - k.
+//
+// Échange avec le domaine 16 MHz : à chaque fin de trame les 16 échantillons de l'ADC sont
 // photographiés et signalés par une bascule ; le domaine 16 MHz signale de même chaque nouveau
 // jeu de 8 échantillons pour le DAC, repris au début de la trame suivante.
 module adda #(parameter DIV4 = 1)(       // choix au départ, avant la première mesure
     input aclk,                          // sortie de la PLL
     input [7:0] cfg,                     // réglages (domaine quelconque, quasi statiques)
     input wclk,                          // word clock fourni à la PLL (domaine 16 MHz)
-    output adc_mclk, output adc_bclk, output adc_fs, input din,
+    output adc_mclk, output adc_bclk, output adc_fs, input [1:0] din,
     output dac_mclk, output dac_bclk, output dac_fs, output dac_d0,
     output div4,                         // 1 : BCLK = aclk / 4 (quasi statique)
     // domaine 16 MHz
     input c16,
-    output reg [191:0] adc = 0, output reg adc_new = 0,      // adc_new : un cycle de c16
+    output reg [383:0] adc = 0, output reg adc_new = 0,      // adc_new : un cycle de c16
     input [191:0] dac, input dac_upd,                         // dac_upd : un cycle de c16
     output reg [15:0] frames = 0);                            // trames vues (domaine c16)
 
@@ -66,13 +71,14 @@ module adda #(parameter DIV4 = 1)(       // choix au départ, avant la première
     reg ph = 0;                          // niveau de BCLK
     reg [7:0] n = 0;                     // créneau de bit en cours (0 = FS)
     wire [7:0] nn = n + 1'b1;
-    reg [255:0] dsh = 0, ash = 0;        // trames DAC (sortante) et ADC (entrante), MSB en tête
+    reg [255:0] dsh = 0, ash = 0, ash1 = 0;   // trames DAC (sortante) et ADC (entrantes), MSB en tête
     reg [191:0] dbuf = 0;                // prochaine trame du DAC
-    reg [191:0] aframe = 0;              // dernière trame complète de l'ADC
+    reg [383:0] aframe = 0;              // dernières trames complètes des deux lignes de l'ADC
     reg [2:0] ut = 0;                    // bascule « nouveau DAC » resynchronisée
     reg dt = 0;                          // bascule venant de c16
     reg at = 0;                          // bascule « trame ADC prête » vers c16
-    (* IOB = "TRUE" *) reg di = 0;       // ADC, repris à chaque front utile
+    (* IOB = "TRUE" *) reg di = 0;       // ADC, ligne 0, repris à chaque front utile
+    (* IOB = "TRUE" *) reg di1 = 0;      // ADC, ligne 1
     (* IOB = "TRUE" *) reg a_mclk = 0;
     (* IOB = "TRUE" *) reg a_bclk = 0;
     (* IOB = "TRUE" *) reg a_fs = 0;
@@ -91,19 +97,22 @@ module adda #(parameter DIV4 = 1)(       // choix au départ, avant la première
     wire store = mid ? ph : !ph;
     wire [7:0] slot = mid ? n : n - 1'b1;
     wire last = slot == (cf[0] ? 8'd0 : 8'd255);
-    wire [255:0] nash = {ash[254:0], di};
-    wire [191:0] nfr = {nash[31:8], nash[63:40], nash[95:72], nash[127:104],
-                        nash[159:136], nash[191:168], nash[223:200], nash[255:232]};
+    wire [255:0] nash = {ash[254:0], di}, nash1 = {ash1[254:0], di1};
+    // slot 0 (first received, nash[255:232]) in the high bits: channel k = slot 7 - k
+    wire [191:0] nfr = {nash[255:232], nash[223:200], nash[191:168], nash[159:136],
+                        nash[127:104], nash[95:72], nash[63:40], nash[31:8]};
+    wire [191:0] nfr1 = {nash1[255:232], nash1[223:200], nash1[191:168], nash1[159:136],
+                         nash1[127:104], nash1[95:72], nash1[63:40], nash1[31:8]};
     always @(posedge aclk) begin
         ut <= {ut[1:0], dt};
         if (ut[2] != ut[1]) dbuf <= dac;
         if (en) begin
             ph <= ~ph;
             a_mclk <= ~ph; a_bclk <= ~ph; d_mclk <= ~ph; d_bclk <= ~ph;
-            di <= din;
+            di <= din[0]; di1 <= din[1];
             if (store) begin
-                ash <= nash;
-                if (last) begin aframe <= nfr; at <= ~at; end
+                ash <= nash; ash1 <= nash1;
+                if (last) begin aframe <= {nfr1, nfr}; at <= ~at; end
             end
             if (ph) begin                // front descendant de BCLK : créneau suivant
                 n <= nn;

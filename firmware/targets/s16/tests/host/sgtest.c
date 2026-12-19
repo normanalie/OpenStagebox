@@ -27,7 +27,12 @@ void sg_audio_reg(unsigned n, uint32_t v) { (void)n; (void)v; }
 static uint32_t now_st_host;
 uint32_t sg_now(void) { return now_st_host; }   /* instant d'arrivée : le firmware rend t2 + 1, comme fake_d */
 static int ref_meters;
-uint32_t sg_meter(unsigned ch) { return ref_meters ? (uint32_t)(8388608.0 * pow(10.0, (-6.0 * (ch + 1)) / 20.0)) : 0; }
+/* Sortie k = voie SG_NIN + k du firmware, voie 8 + k de la référence (8 entrées, 8 sorties). */
+uint32_t sg_meter(unsigned ch)
+{
+    if (ch >= SG_NIN) ch -= SG_NIN - 8;
+    return ref_meters ? (uint32_t)(8388608.0 * pow(10.0, (-6.0 * (ch + 1)) / 20.0)) : 0;
+}
 void sg_preamp_changed(void) { }
 static unsigned long long dna;
 void sg_dna(uint8_t out[8]) { for (int i = 0; i < 8; i++) out[i] = (uint8_t)(dna >> (8 * i)); }

@@ -3,7 +3,8 @@
 // rebouclés sur la réception, et les sorties doivent rendre le signal, retardé. Les flux émis 1
 // à 3 vont à d'autres adresses (02:53:44:38:00:11 à 13, flux 8 à 10) : la réception les ignore.
 // Écrit audio_tx.txt (une trame émise par ligne, FCS compris) et audio_dac.txt (une ligne par
-// échantillon : compteur du maître, 8 entrées vues par l'émission, 8 sorties).
+// échantillon : compteur du maître, 8 sorties). 16 entrées, comme le S16 ; la voie silencieuse du
+// flux 0 a pour code 16 + 9 (bit 4 dans le registre 19).
 // Taille des paquets : -DLG=0, 1 ou 2 pour 8, 16 ou 32 échantillons (16 par défaut), flux émis 0
 // et flux reçu ; -DLG1, -DLG2, -DLG3 pour les flux émis 1 à 3 (par défaut, comme LG). Retard de
 // lecture 48, ou 80 à 32 échantillons.
@@ -43,7 +44,9 @@ module tb_audio;
     reg loop = 1;
     // ADC : une valeur différente par voie (voie k = (k + 1) x 2^16), lue sur les entrées impaires
     // (sans signal de test) ; une erreur de sélection de voie change la crête lue.
-    localparam [191:0] ADC = {24'h080000, 24'h070000, 24'h060000, 24'h050000,
+    localparam [383:0] ADC = {24'h100000, 24'h0F0000, 24'h0E0000, 24'h0D0000,
+                              24'h0C0000, 24'h0B0000, 24'h0A0000, 24'h090000,
+                              24'h080000, 24'h070000, 24'h060000, 24'h050000,
                               24'h040000, 24'h030000, 24'h020000, 24'h010000};
     audio dut (.c16(c16), .tick(tick), .st(st),
                .reg_we(we), .reg_re(re), .reg_a(ra), .reg_wd(wd), .reg_rd(rd),
@@ -54,8 +57,8 @@ module tb_audio;
     task wr(input [4:0] a, input [31:0] d);
         begin @(posedge c16); #1 we = 1; ra = a; wd = d; @(posedge c16); #1 we = 0; end
     endtask
-    task rdpk(input [3:0] n, output [31:0] v);           // lecture d'une crête (la remet à zéro)
-        begin @(posedge c16); #1 re = 1; ra = {1'b1, n}; @(posedge c16); #1 re = 0; v = rd; end
+    task rdpk(input [4:0] n, output [31:0] v);           // lecture d'une crête (la remet à zéro)
+        begin @(posedge c16); #1 re = 1; ra = n; @(posedge c16); #1 re = 0; v = rd; end
     endtask
     task hdr(input [1:0] slot, input [5:0] i, input [7:0] b);
         wr(13, {16'b0, slot, i, b});
@@ -108,18 +111,20 @@ module tb_audio;
         wr(12, {22'b0, 2'd0, 4'd0, 1'b1, 3'd6});
         wr(12, {22'b0, 2'd0, 4'd1, 1'b1, 3'd4});
         wr(12, {22'b0, 2'd0, 4'd2, 1'b1, 3'd1});
-        wr(14, {20'b0, 4'd2, 4'd9, 4'd0});               // entrée 0, silence, entrée 2
+        wr(19, 32'h00000002);                            // bit 4 des codes : voie 1 du flux 0
+        wr(14, {20'b0, 4'd2, 4'd9, 4'd0});               // entrée 0, silence (code 16 + 9), entrée 2
         wr(8, 32'h13);                                   // flux émis 0 actif, 3 voies
-        wr(15, {28'h8888888, 4'd1});                     // flux 1 : entrée 1
+        wr(15, {28'h0, 4'd9});                           // flux 1 : entrée 9
         wr(9, 32'h11);
-        wr(16, 32'h76543210);                            // flux 2 : les 8 entrées
+        wr(16, 32'hFEDCBA98);                            // flux 2 : entrées 8 à 15
         wr(10, 32'h18);
-        wr(17, {24'h888888, 4'd5, 4'd3});                // flux 3 : entrées 3 et 5
+        wr(17, {24'h0, 4'd14, 4'd3});                    // flux 3 : entrées 3 et 14
         wr(11, 32'h12);
-        wr(0, 32'h5501);                                 // réception ; signal de test sur les entrées 0, 2, 4, 6
-        #20000000;                                       // 20 ms : les 16 crêtes (8 entrées, 8 sorties)
+        wr(0, 32'h555501);                               // réception ; signal de test sur les entrées paires
+        #20000000;                                       // 20 ms : les 24 crêtes (16 entrées, 8 sorties)
         fp = $fopen("audio_pk.txt", "w");
-        for (i = 0; i < 16; i = i + 1) begin rdpk(i, pv); $fwrite(fp, "%0d\n", pv); end
+        for (i = 0; i < 16; i = i + 1) begin rdpk(16 + i, pv); $fwrite(fp, "%0d\n", pv); end
+        for (i = 0; i < 8; i = i + 1) begin rdpk(8 + i, pv); $fwrite(fp, "%0d\n", pv); end
         $fclose(fp);
         #5000000;
         loop = 0;                                        // plus de paquets : les sorties doivent se taire

@@ -61,7 +61,7 @@ module tb_top;
         .spi_clk(sck), .sel0_n(sel0_n), .sel1_n(sel1_n), .spi_mosi(mosi), .spi_miso(miso),
         .u1tx(1'b1), .u1rx(1'b1),
         .pll_in(pll_in), .pll_cs_n(pll_cs_n), .pll_din(pll_din), .pll_sck(pll_sck), .pll_out(pll_out),
-        .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .adc_d1(1'b0),
+        .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .adc_d0(1'b0), .adc_d1(1'b0),
         .dac_mclk(dac_mclk), .dac_bclk(dac_bclk), .dac_fs(dac_fs), .dac_d0(dac_d0),
         .u2tx_mcu(u2tx), .u2rx_mcu(u2rx), .ado_tx(ado_tx), .da_tx(da_tx), .ado_rx(ado_rx), .da_rx(da_rx),
         .ad_reset(ad_reset), .da_reset(da_reset),

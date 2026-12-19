@@ -39,6 +39,7 @@
 #error "SG_MAX_TX vaut 1 à SG_HW_TX, SG_MAX_RX 1 à 4"
 #endif
 #define SG_MAX_CH     8
+#define SG_NIN        16            /* entrées du bloc audio (S16 : IN 1-16) */
 #define SG_STREAM_REFUSED 0x27      /* code choisi par nous : la réaction de LV1 n'est pas connue */
 
 struct sg_prop { uint32_t id; uint8_t used, len; uint8_t data[SG_PROPLEN]; };
@@ -106,16 +107,16 @@ int sg_switch_pending(const sg_t *s, uint32_t *token, uint32_t *at);
 /* Décalage à donner au bloc audio : compteur du maître moins compteur local. */
 uint32_t sg_audio_offset(const sg_t *s);
 
-/* Préamplis : état tenu par le plan de contrôle d'après les commandes 0x45 (gain) et 0x40 (48 V)
- * de la passerelle, traduit en message auxiliaire de type 1 pour le MCU d'origine. */
-#define SG_NPRE 8
+/* Préamplis : état tenu par le plan de contrôle d'après les commandes de gain et de 48 V de la
+ * passerelle, traduit en message auxiliaire de type 1 pour le MCU d'origine. */
+#define SG_NPRE 16
 void sg_preamp_set(unsigned ch, unsigned step, int phantom);   /* pas 0..19, 48 V */
 void sg_preamp_msg(uint32_t w[15]);                            /* message complet de l'état */
 unsigned sg_gain_step(unsigned d1);                             /* octet de gain LV1 -> pas */
 
 /* Fournis par la plateforme. */
 void sg_audio_reg(unsigned n, uint32_t v);      /* registre n du bloc audio */
-uint32_t sg_meter(unsigned ch);                 /* crête 24 bits : voies 0 à 7 entrées, 8 à 15 sorties */
+uint32_t sg_meter(unsigned ch);                 /* crête 24 bits : voies 0 à 15 entrées, 16 à 23 sorties */
 void sg_preamp_changed(void);                   /* l'état des préamplis a changé */
 void sg_dna(uint8_t out[8]);                    /* Device DNA (57 bits, petit-boutiste), 0 si non lu */
 unsigned sg_board_ok(void);                     /* 1 si les cartes ADDA et préamplis répondent */

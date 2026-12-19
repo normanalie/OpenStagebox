@@ -34,7 +34,7 @@ def run(exe, b, rate=48000, slave=0):
 
 
 exe = sys.argv[1]
-b = body([tx(MASTER, 0, 5, [0, 11, 3]),            # 3 voies : entrée 1, entrée 12 (absente), entrée 4
+b = body([tx(MASTER, 0, 5, [0, 16, 3]),            # 3 voies : entrée 1, entrée 17 (absente), entrée 4
           tx(SERV, 1, 2, list(range(9))),           # 9 voies : refusé (8 au plus)
           tx(SERV, 2, 7, [7, 6], fpp=24),           # 24 échantillons par paquet : inconnu du bloc, refusé
           tx(SERV, 3, 9, [7]),                      # retenu en second flux
@@ -62,10 +62,12 @@ checks = [
      and h0[14:28] == bytes.fromhex('0105030001100100010000000000') and struct.unpack_from('<I', h0, 28)[0] == TOKEN
      and struct.unpack_from('<HH', h0, 44) == (16, 5)),
     ('second flux émis : flux 9 vers le serveur', bytes(hdr[1][:6]) == SERV and struct.unpack_from('<H', hdr[1], 46)[0] == 9),
-    ('voies du flux 0 : entrée 0, silence, entrée 3', last[14] & 0xFFF == 0x380 and last[14] >> 12 == 0x88888),
+    # Codes de voie sur 5 bits : bits 3:0 dans 14 à 17, bit 4 (silence) dans 19, 8 bits par flux.
+    ('voies du flux 0 : entrée 0, silence, entrée 3', last[14] == 0x300 and last[19] & 0xFF == 0xFA),
     ('flux émis 3 et 4 : flux 10 et 11, destinations', bytes(hdr[2][:6]) == SERV and bytes(hdr[3][:6]) == MASTER
      and struct.unpack_from('<H', hdr[2], 46)[0] == 10 and struct.unpack_from('<H', hdr[3], 46)[0] == 11),
-    ('voies des flux 3 et 4 (registres 16 et 17)', last[16] == 0x88888810 and last[17] == 0x76543210),
+    ('voies des flux 3 et 4 (registres 16, 17 et 19)', last[16] == 0x10 and last[17] == 0x76543210
+     and last[15] == 0x7 and last[19] == 0x00FCFEFA),
     ('flux émis actifs avec leur nombre de voies',
      (last[8], last[9], last[10], last[11]) == (0x13, 0x11, 0x12, 0x18)),
     ('flux reçus : source (3 derniers octets) et numéro', last[4] == 0x800100AA and last[5] == 0x810C0B0A),

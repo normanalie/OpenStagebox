@@ -68,7 +68,8 @@ TIMESPEC "TS_b" = FROM "g100" TO "g16" TIG;
 NET "adc_mclk" LOC = C4  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "adc_bclk" LOC = A5  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "adc_fs"   LOC = C5  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
-# B6 : IN 1-8. A6 (IN 9-16) n'est pas encore lue : non déclarée, tirée vers le bas.
+# A6 : IN 9-16, B6 : IN 1-8 (une ligne de données par CS5368).
+NET "adc_d0"   LOC = A6  | IOSTANDARD = LVCMOS33 | PULLDOWN;
 NET "adc_d1"   LOC = B6  | IOSTANDARD = LVCMOS33 | PULLDOWN;
 NET "dac_mclk" LOC = K3  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "dac_bclk" LOC = K1  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;

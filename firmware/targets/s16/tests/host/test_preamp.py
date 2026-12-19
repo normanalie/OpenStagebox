@@ -15,7 +15,7 @@ def check(words, expect):
     first = chr(w1 >> 24)
     return (w0 & 0xFF == 1 and (w0 >> 8) & 0xFF == 15 and (~c & 0xFFFF) == w0 >> 16
             and first not in 'AG' and chr((w1 >> 16) & 0xFF) not in 'AG'
-            and list(b[:8]) == expect and not any(b[8:]))
+            and list(b[:16]) == expect and not any(b[16:]))
 
 
 out = subprocess.run([sys.argv[1]], capture_output=True, text=True, check=True).stdout.split('\n')
@@ -23,8 +23,9 @@ m0 = [int(x, 16) for x in out[0].split()]
 m1 = [int(x, 16) for x in out[1].split()]
 steps = [int(x) for x in out[2].split()]
 res = [
-    ('état initial : 8 voies à 0 dB (pas 1), 48 V coupé', check(m0, [1] * 8)),
-    ('voie 1 pas 19 + 48 V, voie 4 pas 7, voie 8 pas 0 + 48 V', check(m1, [0x93, 1, 1, 7, 1, 1, 1, 0x80])),
+    ('état initial : 16 voies à 0 dB (pas 1), 48 V coupé', check(m0, [1] * 16)),
+    ('voies 1, 4, 8 et 9, 16 (pas et 48 V) ; voie 17 ignorée',
+     check(m1, [0x93, 1, 1, 7, 1, 1, 1, 0x80, 0x84, 1, 1, 1, 1, 1, 1, 0x8c])),
     # LV1 : octet = 40 + 2 dB. Pas n = -2,5 + 2,5 n dB.
     ('0 dB -> pas 1, 2,5 dB -> 2, 45 dB -> 19, 59,5 dB -> 19',
      steps[0] == 1 and steps[5] == 2 and steps[90] == 19 and steps[-1] == 19),

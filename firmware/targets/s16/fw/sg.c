@@ -426,7 +426,7 @@ static uint8_t *body_clock_status(sg_t *s, uint8_t *b, uint32_t st)
 
 /* Pas mémorisés moins 1 (la RAM démarre à zéro) : 0 ici = pas 1 = 0 dB ; 48 V coupé. */
 static uint8_t pre_stepm1[SG_NPRE];
-static uint8_t pre_phantom;
+static uint16_t pre_phantom;
 #define PRE_STEP(i) ((uint8_t)(pre_stepm1[i] + 1u) % 32u)
 
 /* Pas de gain du MCU : n = 0..19 pour -2,5 + 2,5 n dB (relais 10 à 40, +5, -2,5). LV1 code
@@ -442,13 +442,13 @@ void sg_preamp_set(unsigned ch, unsigned step, int phantom)
 {
     if (ch >= SG_NPRE) return;
     pre_stepm1[ch] = (uint8_t)((step > 19 ? 19 : step) - 1u);
-    if (phantom) pre_phantom |= (uint8_t)(1u << ch); else pre_phantom &= (uint8_t)~(1u << ch);
+    if (phantom) pre_phantom |= (uint16_t)(1u << ch); else pre_phantom &= (uint16_t)~(1u << ch);
 }
 
 /* Message auxiliaire AES50 de type 1, tel que l'appli MCU 3.1 l'attend sur le port A : mot 0 =
  * type 1, longueur 15, contrôle ; mot 1 = identifiant (sans 'A' ni 'G' en tête, qui changent
  * un état du MCU) ; mots 2 à 14 = un octet par voie, voie 1 en poids faible, bits 6:0 pas de gain,
- * bit 7 48 V. Le MCU remplace tout son état à chaque message : on envoie toujours les 8 voies. */
+ * bit 7 48 V. Le MCU remplace tout son état à chaque message : on envoie toujours les 16 voies. */
 void sg_preamp_msg(uint32_t w[15])
 {
     uint8_t v[52];
@@ -475,7 +475,7 @@ static unsigned tunnel_iox(const uint8_t *in, unsigned len, uint8_t *out)
         sg_preamp_changed();
     }
     if (len == 20 && in[0] == 0x03 && in[1] == 0x40) {                         /* 48 V : masque, voie 0 = bit 0 */
-        pre_phantom = in[3];
+        pre_phantom = (uint16_t)((pre_phantom & 0xff00u) | in[3]);
         sg_preamp_changed();
     }
     if (len != 20 || in[0] != 0x03 || in[1] != IOX_CMD_CARD_INFO) return 0;
@@ -487,23 +487,21 @@ static unsigned tunnel_iox(const uint8_t *in, unsigned len, uint8_t *out)
 }
 
 /* Niveaux : 16 octets à zéro, puis un u32 par voie (crête absolue sur 24 bits depuis la lecture
- * précédente), entrées 1 à 8 aux indices 0 à 7 ; sorties à l'indice `first_out` + sortie
- * annoncée de chaque DAC. */
+ * précédente), entrées annoncées qui existent (16 au plus) aux indices 0 à 15 ; sorties à
+ * l'indice `first_out` + sortie annoncée de chaque DAC. */
 static void meters(const sg_t *s, uint8_t *d, unsigned first_out)
 {
     memset(d, 0, METER_LEN);
-    for (unsigned i = 0; i < 8; i++) {
-        put32(d + 16 + 4 * i, sg_meter(i));
-        put32(d + 16 + 4 * (first_out + s->id->dac_out[i]), sg_meter(8 + i));
-    }
+    for (unsigned i = 0; i < SG_NIN && i < s->id->inputs; i++) put32(d + 16 + 4 * i, sg_meter(i));
+    for (unsigned i = 0; i < 8; i++) put32(d + 16 + 4 * (first_out + s->id->dac_out[i]), sg_meter(SG_NIN + i));
 }
 
 /* Bloc d'état des préamplis du tunnel du SD8 : pas de gain des entrées 1 à 8, masque 48 V. */
 static unsigned sd8_state(uint8_t *d)
 {
     memset(d, 0, 16);
-    for (unsigned i = 0; i < SG_NPRE; i++) d[i] = PRE_STEP(i);
-    d[8] = pre_phantom;
+    for (unsigned i = 0; i < 8; i++) d[i] = PRE_STEP(i);
+    d[8] = (uint8_t)pre_phantom;
     return 16;
 }
 
@@ -522,17 +520,17 @@ static unsigned tunnel_sd8(const sg_t *s, unsigned sub, const uint8_t *tx, unsig
         put16(d + 4, SD8_TUNNEL_VERSION);                /* puis révision de carte 0 = rev A */
         memcpy(d + 8, s->id->fw_b, 4);
         sg_dna(d + 12);
-        d[20] = SG_NPRE; d[21] = SG_NPRE; d[22] = 0; d[23] = 19;
+        d[20] = 8; d[21] = 8; d[22] = 0; d[23] = 19;
         d[24] = 0xff; d[25] = 0xc0;                      /* 48 V sur 1 à 8, Hi-Z sur 7 et 8 */
         d[26] = (uint8_t)sg_board_ok();
         return 32;
     case 0x12:                                           /* paires (voie 0 à 7, pas 0 à 19) */
         for (unsigned i = 0; i + 1 < n; i += 2)
-            if (tx[i] < SG_NPRE) pre_stepm1[tx[i]] = (uint8_t)((tx[i + 1] > 19 ? 19 : tx[i + 1]) - 1u);
+            if (tx[i] < 8) pre_stepm1[tx[i]] = (uint8_t)((tx[i + 1] > 19 ? 19 : tx[i + 1]) - 1u);
         if (n >= 2) sg_preamp_changed();
         return sd8_state(d);
     case 0x13:                                           /* masque 48 V, bit i = entrée i + 1 */
-        if (n >= 1) { pre_phantom = tx[0]; sg_preamp_changed(); }
+        if (n >= 1) { pre_phantom = (uint16_t)((pre_phantom & 0xff00u) | tx[0]); sg_preamp_changed(); }
         return sd8_state(d);
     case 0x11: return sd8_state(d);
     default:
@@ -1004,6 +1002,7 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
         return 0;
     }
     unsigned lgs = 0, f32 = 0;                            /* registre 18 ; un flux reçu de 32 ? */
+    uint32_t sil = 0;                                     /* registre 19 */
     cfg_begin(s, &it);
     /* Esclave pas encore verrouillé : nos dates ne sont pas celles du maître, le récepteur jetterait
      * ou placerait mal nos paquets. Rien n'est émis ; audio_follow reprogramme au verrouillage. */
@@ -1018,12 +1017,15 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
         put32(h + 28, token);
         put16(h + 44, fpp); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
         for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
+        /* Code de voie sur 5 bits : entrée 0 à 15, 16 = silence (voie annoncée sans entrée) ;
+         * bits 3:0 dans les registres 14 à 17, bit 4 dans le registre 19 (8 bits par flux). */
         uint32_t cfg = 0;
         for (unsigned k = 0; k < 8; k++) {
-            unsigned in = k < n ? get16(e + 20 + 2 * k) : 8;
-            cfg |= (uint32_t)(in < 8 ? in : 8) << (4 * k);
+            unsigned in = k < n ? get16(e + 20 + 2 * k) : SG_NIN;
+            if (in < SG_NIN) cfg |= (uint32_t)in << (4 * k);
+            else sil |= 1u << (8 * ntx + k);
         }
-        sg_audio_reg(ntx < 2 ? 14 + ntx : 16 + ntx - 2, cfg);   /* voies : 14, 15, 16, 17 */
+        sg_audio_reg(14 + ntx, cfg);                      /* voies : 14, 15, 16, 17 */
         sg_audio_reg(8 + ntx, 0x10 | n);
         ntx++;
     }
@@ -1047,6 +1049,7 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
     /* Retard de lecture : 48 échantillons, 80 si un flux reçu a des paquets de 32 (doit rester sous
      * 128 - le plus grand fpp reçu ; 80 n'est pas mesuré). Tailles des paquets : registre 18. */
     sg_audio_reg(18, lgs);
+    sg_audio_reg(19, sil);
     sg_audio_reg(2, f32 ? 80u : 48u);
     sg_audio_reg(0, 1 | test << 8);
     return ntx << 8 | nrx;

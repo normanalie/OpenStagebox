@@ -17,6 +17,7 @@ int main(void)
 {
     dump();
     sg_preamp_set(0, 19, 1); sg_preamp_set(3, 7, 0); sg_preamp_set(7, 0, 1);
+    sg_preamp_set(8, 4, 1); sg_preamp_set(15, 12, 1); sg_preamp_set(16, 5, 1);   /* 16 : hors limites, ignorée */
     dump();
     for (unsigned d = 40; d <= 0x9f; d++) printf("%u%c", sg_gain_step(d), d == 0x9f ? '\n' : ' ');
     return 0;

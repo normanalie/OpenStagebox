@@ -32,7 +32,7 @@
  * samples are kept for the writes before the next packet leaves, else the emission is cut first. */
 #define SW_WRITE 5
 #define SW_PREP(rate) ((rate) / 250)   /* 4 ms before the date: list made, then wait */
-#define NREG 19                        /* registers 0 to 18 */
+#define NREG 20                        /* registers 0 to 19 */
 
 /* Registers of the audio block (rtl/audio/audio.v): what it holds (hw_reg) and what the next
  * configuration needs (nx_reg), its reception map (register 12 is the write port of the map),
@@ -82,6 +82,7 @@ static void commit(void)
 {
     static const uint8_t order[] = { 14, 15, 16, 17, 8, 9, 10, 11, 4, 5, 6, 7, 3, 1, 2, 0 };
     put(18, nx_reg[18]);
+    put(19, nx_reg[19]);                               /* silent channels: read with each packet, as 18 */
     /* Décalage avant toute mise en marche d'un flux : sinon le premier paquet part daté du compteur
      * local (relevé le 2026-12-17 au verrouillage d'un esclave, un paquet décalé de 171 millions
      * d'échantillons, et le serveur en erreur). */

@@ -65,7 +65,7 @@ def main():
             return [(k + 1) << 16] * n
         t = struct.unpack_from('<I', f, 40)[0]
         return [TONE[(t + j + phase) % 32] for j in range(n)]
-    for k, ins in ((1, [1]), (2, list(range(8))), (3, [3, 5])):
+    for k, ins in ((1, [9]), (2, list(range(8, 16))), (3, [3, 14])):
         fl, fk = others[k], SIZES[k]
         span = (ts[-1] - ts[0]) if ts else 0
         ok = phase is not None and abs(len(fl) * fk - len(frames) * FPP) <= max(fk, FPP)
@@ -93,8 +93,9 @@ def main():
     # Crêtes : entrées paires = signal de test (0x080000), impaires = valeur de l'ADC de la voie, sorties 1 et 6 = ce signal reçu, autres
     # sorties à zéro. Les sorties 3 à 7 lisaient des bits d'autres voies (débordement du rang).
     pk = [int(x) for x in open(d + '/audio_pk.txt').read().split()]
-    want = [0x080000 if i % 2 == 0 else (i + 1) << 16 for i in range(8)] + [0x080000 if o in (1, 6) else 0 for o in range(8)]
-    checks.append(('crêtes des 8 entrées et des 8 sorties %s' % ('' if pk == want else [hex(x) for x in pk]),
+    # (crêtes relevées depuis le départ : avant le signal de test, l'ADC ; au-delà de l'entrée 7 il dépasse le signal)
+    want = [max(0x080000, (i + 1) << 16) if i % 2 == 0 else (i + 1) << 16 for i in range(16)] + [0x080000 if o in (1, 6) else 0 for o in range(8)]
+    checks.append(('crêtes des 16 entrées et des 8 sorties %s' % ('' if pk == want else [hex(x) for x in pk]),
                    pk == want))
     tail = [r for r in rows if r[0] > rows[-1][0] - 150]
     checks.append(('silence après la fin des paquets', all(v == 0 for r in tail for v in r[1:])))

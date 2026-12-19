@@ -14,8 +14,8 @@
 //    microcontrôleurs des cartes (C7, N3) : bit 28 du registre 0x0E, comme le reset des
 //    convertisseurs du SD8 ;
 //  - convertisseurs (rtl/audio/adda.v) : horloges ADC et DAC sur deux jeux de billes, BCLK =
-//    MCLK = 256 x Fs quel que soit le rapport de la PLL (512 ou 1024 x Fs, mesuré) ; à cette
-//    étape une seule ligne de données ADC, B6 (IN 1-8), créneaux remis dans l'ordre des entrées ;
+//    MCLK = 256 x Fs quel que soit le rapport de la PLL (512 ou 1024 x Fs, mesuré) ; deux lignes
+//    de données ADC, B6 (IN 1-8) et A6 (IN 9-16), créneaux remis dans l'ordre des entrées ;
 //  - état, console du firmware et lignes série relus par JTAG (USER1, 15 360 bits ; les 13 312
 //    premiers ont la disposition de la cible SD8) ; registres de mise au point écrits par JTAG (USER2).
 // Toutes les autres billes restent des entrées (tirage vers le bas, réglage de BitGen).
@@ -33,8 +33,8 @@ module top #(
     input u1tx, input u1rx,
     // PLL audio CS2000 : word clock fourni, port de configuration, horloge restituée
     output pll_in, output pll_cs_n, output pll_din, output pll_sck, input pll_out,
-    // convertisseurs : ADC (B6 = IN 1-8) et DAC, horloges séparées
-    output adc_mclk, output adc_bclk, output adc_fs, input adc_d1,
+    // convertisseurs : ADC (B6 = IN 1-8, A6 = IN 9-16) et DAC, horloges séparées
+    output adc_mclk, output adc_bclk, output adc_fs, input adc_d0, input adc_d1,
     output dac_mclk, output dac_bclk, output dac_fs, output dac_d0,
     // cartes filles : UART2 du MCU recopiée, retours, resets de leurs microcontrôleurs
     input u2tx_mcu, output u2rx_mcu, output ado_tx, output da_tx, input ado_rx, input da_rx,
@@ -178,7 +178,8 @@ module top #(
 
     // ---------------------------------------------------------------- bus du MCU
     wire [127:0] cdbg;                                   // mots d'état du firmware
-    wire [191:0] adc_v, aud_dac;
+    wire [383:0] adc_v;
+    wire [191:0] aud_dac;
     wire adc_new;
     wire [15:0] adda_frames;
     wire [255:0] jregs;
@@ -309,17 +310,15 @@ module top #(
         if (adc_new) sq <= (sq == 6'd47) ? 6'd0 : sq + 1'b1;
     end
     wire [23:0] sqv = (sq < 6'd24) ? 24'h0CCCCC : 24'hF33334;
-    wire [191:0] dac_v = j0[12] ? adc_v : j0[13] ? {8{sqv}} : aud_dac;
-    // Ligne B6 : IN 1 dans le créneau 7, IN 8 dans le créneau 0 (relevé sur un S16) ; entrée k
-    // du bloc audio = créneau 7 - k. Sorties : créneau k = sortie k + 1, ordre non vérifié.
-    wire [191:0] adc_raw;
-    assign adc_v = {adc_raw[23:0], adc_raw[47:24], adc_raw[71:48], adc_raw[95:72],
-                    adc_raw[119:96], adc_raw[143:120], adc_raw[167:144], adc_raw[191:168]};
+    wire [191:0] dac_v = j0[12] ? adc_v[191:0] : j0[13] ? {8{sqv}} : aud_dac;
+    // Entrées dans l'ordre du S16, remises en ordre par adda.v : ligne B6 (IN 1 dans le créneau 7,
+    // IN 8 dans le créneau 0, relevé sur un S16) puis ligne A6 (IN 9 à 16, même disposition).
+    // Sorties : créneau k = sortie k + 1, ordre non vérifié.
     wire div4;
     adda ad (.aclk(pll_clk), .cfg(j0[7:0]), .wclk(wclk),
-             .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .din(adc_d1),
+             .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .din({adc_d0, adc_d1}),
              .dac_mclk(dac_mclk), .dac_bclk(dac_bclk), .dac_fs(dac_fs), .dac_d0(dac_d0), .div4(div4),
-             .c16(clk16), .adc(adc_raw), .adc_new(adc_new), .dac(dac_v),
+             .c16(clk16), .adc(adc_v), .adc_new(adc_new), .dac(dac_v),
              .dac_upd(j0[12] ? adc_new_d : j0[13] ? adc_new_d : tick_d), .frames(adda_frames));
 
     audio au (.c16(clk16), .tick(tick), .st(st),

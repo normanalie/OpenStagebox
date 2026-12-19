@@ -9,7 +9,7 @@
  *  - préamplis : gains et 48 V reçus du contrôleur sont envoyés au MCU d'origine sous forme de
  *    message auxiliaire de type 1 dans la boîte émulée par la gateware ;
  *  - registres JTAG (tools/diagnostics/sd8_poke.py) : JREG(1) commande un préampli sans contrôleur
- *    {séquence[31:24], voie[19:16], valeur[7:0] (bit 7 = 48 V, 6:0 = pas)}, JREG(2) bits 7:0 =
+ *    {séquence[31:24], voie[19:16], valeur[7:0] (bit 7 = 48 V, 6:0 = pas)}, JREG(2) bits 15:0 =
  *    signal de test sur les entrées émises vers le réseau.
  *
  * make fw IDENTITY=D : image d'essai en DiGiGrid D, adresse fixe, sans sélecteur.
@@ -46,7 +46,8 @@ static void mcu_pause(void) { R_MCU_RUN = 0; run_at = R_MS + 300; if (!run_at) r
 void audio_hw(unsigned n, uint32_t v) { AUD(n) = v; }
 uint32_t audio_ms(void) { return R_MS; }
 uint32_t sg_now(void) { return R_ST; }
-uint32_t sg_meter(unsigned ch) { return AUD(16 + ch) & 0xffffff; }
+/* Crêtes : entrées 0 à 15 aux registres 16 à 31, sorties 0 à 7 aux registres 8 à 15. */
+uint32_t sg_meter(unsigned ch) { return AUD(ch < SG_NIN ? 16 + ch : ch - 8) & 0xffffff; }
 static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
 void sg_preamp_changed(void) { pre_dirty = 1; }
 void sg_dna(uint8_t out[8])
@@ -69,7 +70,7 @@ static void preamp_send(void)
     R_MB_CTL = 1;
     pre_dirty = 0;
     con_puts("preamplis :");
-    for (unsigned i = 2; i < 4; i++) { con_putc(' '); con_hex(w[i], 8); }
+    for (unsigned i = 2; i < 6; i++) { con_putc(' '); con_hex(w[i], 8); }
     con_putc('\n');
 }
 
@@ -248,7 +249,7 @@ int main(void)
         }
         if (network()) {
             sg_tick(&dev, R_ST, ms);
-            if (audio_follow(&dev, JREG(2) & 0xff)) mcu_pause();
+            if (audio_follow(&dev, JREG(2) & 0xffff)) mcu_pause();
         } else if (mode != MODE_WAIT && ms - err_ms >= 1000) {
             err_ms = ms;
             con_puts(mode_name(mode)); con_putc('\n');

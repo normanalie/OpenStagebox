@@ -17,11 +17,15 @@
 // Lecture (domaine c16) : à chaque échantillon, la sortie c joue la case de date
 // (compteur du maître - lat ; lat < 128 - le plus grand FPP reçu). Une sortie qui n'a rien reçu depuis 255 échantillons est muette.
 //
-// Émission : à chaque échantillon les 8 entrées sont converties en flottant et rangées ; toutes
+// S16 : 16 entrées (deux lignes d'ADC) et 8 sorties. Les voies des flux émis sont codées sur 5 bits
+// (0 à 15 : entrée ; 16 : silence) : 4 bits dans les registres 14 à 17, le cinquième dans le
+// registre 19.
+//
+// Émission : à chaque échantillon les 16 entrées sont converties en flottant et rangées ; toutes
 // les 8 dates, chacun des 4 flux d'émission, s'il est actif et si son FPP divise la date suivante,
 // part à son tour : 48 octets d'en-tête préparés par le processeur (la date y est insérée), puis
 // les voies listées. Un tour qui arrive pendant le précédent attend sa fin (un tour en attente au
-// plus). Le tampon d'émission garde les 64 dernières dates de chaque entrée : la première date
+// plus). Le tampon d'émission garde les 64 dernières dates de chacune des 16 entrées : la première date
 // d'un paquet est réécrite 64 - FPP échantillons après qu'il est prêt (32 au pire, 667 us à
 // 48 kHz), alors que 4 paquets de 8 voies et 32 échantillons durent environ 350 us à 100 Mb/s.
 //
@@ -34,7 +38,7 @@ module audio (
     // registres (processeur)
     input reg_we, input reg_re, input [4:0] reg_a, input [31:0] reg_wd, output reg [31:0] reg_rd = 0,
     // convertisseurs : entrées prises et sorties rendues à chaque tick (24 bits signés par voie)
-    input [191:0] adc, output reg [191:0] dac = 0,
+    input [383:0] adc, output reg [191:0] dac = 0,
     // RMII
     input clk, input rx_en, input rx_dv, input [1:0] rx_d, input [47:0] mac,
     input tx_en, input txq_idle, output reg tx_hold = 0,
@@ -78,7 +82,7 @@ module audio (
     endfunction
 
     // ---------------------------------------------------------------- registres
-    //  0 E : bit 0 réception, bits 15:8 signal de test sur l'entrée i ; L : paquets reçus et émis
+    //  0 E : bit 0 réception, bits 23:8 signal de test sur l'entrée i ; L : paquets reçus et émis
     //  1 E : décalage (compteur du maître = st + décalage)
     //  2 E : [6:0] retard de lecture
     //  3 E : jeton attendu en réception
@@ -86,23 +90,24 @@ module audio (
     //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies
     // 12 E : carte de réception {flux[1:0], position[3:0], valide, sortie[2:0]}
     // 13 E : octet d'en-tête d'émission {flux[1:0], rang[5:0], octet[7:0]}
-    // 14, 15, 16, 17 E : voies des flux émis 0, 1, 2, 3 : 8 x 4 bits (entrée, ou 8 à 15 pour du silence)
+    // 14, 15, 16, 17 E : voies des flux émis 0, 1, 2, 3 : 8 x 4 bits, bits 3:0 du code de la voie
+    // 19 E : bit 4 du code de chaque voie (1 : silence), 8 bits par flux émis : [7:0] flux 0 ... [31:24] flux 3
     // 18 E : échantillons par paquet, 2 bits par flux (0 : 8, 1 : 16, 2 : 32 ; 3 vaut 1) :
     //   [7:0] flux émis 0 à 3, [15:8] flux reçus 0 à 3 ; au départ, 16 partout
-    // 16 à 31 L : crêtes depuis la dernière lecture (16 à 23 entrées, 24 à 31 sorties) ; l'écriture
-    //   de 16 et 17 ne touche pas aux crêtes
-    reg [15:0] ctl = 0;
+    // 16 à 31 L : crêtes des entrées 0 à 15 depuis la dernière lecture ; 8 à 15 L : crêtes des
+    //   sorties 0 à 7 ; 0 à 7 L : paquets reçus et émis. L'écriture ne touche pas aux crêtes
+    reg [23:0] ctl = 0;
     reg [31:0] off = 0, token = 0;
     reg [6:0] lat = 7'd48;
     reg [7:0] tlg = 8'h55, rlg = 8'h55;  // échantillons par paquet de chaque flux : 8 << lg
     function [1:0] lgv(input [1:0] v); lgv = v == 2'd3 ? 2'd1 : v; endfunction
     function [7:0] fppof(input [1:0] g); fppof = g == 2'd0 ? 8'd8 : g == 2'd1 ? 8'd16 : 8'd32; endfunction
     reg [31:0] rs0 = 0, rs1 = 0, rs2 = 0, rs3 = 0;
-    reg [31:0] tcfg0 = 0, tcfg1 = 0, tcfg2 = 0, tcfg3 = 0;
+    reg [31:0] tcfg0 = 0, tcfg1 = 0, tcfg2 = 0, tcfg3 = 0, tsil = 0;
     reg [4:0] tctl0 = 0, tctl1 = 0, tctl2 = 0, tctl3 = 0;
     always @(posedge c16) if (reg_we) begin
         case (reg_a)
-            5'd0: ctl <= reg_wd[15:0];
+            5'd0: ctl <= reg_wd[23:0];
             5'd1: off <= reg_wd;
             5'd2: lat <= reg_wd[6:0];
             5'd3: token <= reg_wd;
@@ -118,6 +123,7 @@ module audio (
             5'd15: tcfg1 <= reg_wd;
             5'd16: tcfg2 <= reg_wd;
             5'd17: tcfg3 <= reg_wd;
+            5'd19: tsil <= reg_wd;
             5'd18: begin
                 tlg <= {lgv(reg_wd[7:6]), lgv(reg_wd[5:4]), lgv(reg_wd[3:2]), lgv(reg_wd[1:0])};
                 rlg <= {lgv(reg_wd[15:14]), lgv(reg_wd[13:12]), lgv(reg_wd[11:10]), lgv(reg_wd[9:8])};
@@ -218,24 +224,25 @@ module audio (
     end
 
     // ---------------------------------------------------------------- séquenceur (c16)
-    // Après chaque tick : 8 pas, un par voie. Entrée c convertie et rangée pour l'émission ;
-    // sortie c lue dans le tampon de gigue, convertie, rendue au tick suivant.
+    // Après chaque tick : 16 pas, un par entrée. Entrée c convertie et rangée pour l'émission ;
+    // aux pas 0 à 7, sortie c lue dans le tampon de gigue, convertie, rendue au tick suivant.
     wire [31:0] mt = st + off;           // compteur du maître
     reg [31:0] mtl = 0;                  // sa valeur pour l'échantillon en cours de traitement
     always @(posedge c16) if (mtx != mt) begin mtx <= mt; mtt <= ~mtt; end
-    reg [3:0] ph = 4'd15;                // 0 à 7 : voie lue ; 15 : repos
+    reg [4:0] ph = 5'd31;                // 0 à 15 : voie lue ; 31 : repos
     reg [9:0] jra = 0; reg [31:0] jrd = 0;
     always @(posedge c16) jrd <= jb[jra];
     reg [63:0] alive = 0;                // 8 décomptes de 8 bits
     reg [7:0] f1 = 0, f2 = 0, f3 = 0;
     reg [191:0] dacn = 0;
-    reg [383:0] pk = 0;                  // 16 crêtes de 24 bits
-    // tampon d'émission : 8 entrées x 64 dates, en anneau (bloc RAM, écrit à 16 MHz, lu à 100 MHz)
-    reg [31:0] tb [0:511];
+    reg [383:0] pk = 0;                  // crêtes de 24 bits des 16 entrées
+    reg [191:0] pko_r = 0;               // crêtes des 8 sorties
+    // tampon d'émission : 16 entrées x 64 dates, en anneau (bloc RAM, écrit à 16 MHz, lu à 100 MHz)
+    reg [31:0] tb [0:1023];
 `ifdef SIM
-    initial for (q = 0; q < 512; q = q + 1) tb[q] = 0;
+    initial for (q = 0; q < 1024; q = q + 1) tb[q] = 0;
 `endif
-    reg twe = 0; reg [8:0] twa = 0; reg [31:0] twd = 0;
+    reg twe = 0; reg [9:0] twa = 0; reg [31:0] twd = 0;
     always @(posedge c16) if (twe) tb[twa] <= twd;
     reg [4:0] tone_i = 0;
     reg [23:0] tone;
@@ -249,22 +256,30 @@ module audio (
         24: tone = 24'hE00000; 25: tone = 24'hE09D68; 26: tone = 24'hE26F94; 27: tone = 24'hE5649A;
         28: tone = 24'hE95F62; 29: tone = 24'hEE38C5; 30: tone = 24'hF3C10F; default: tone = 24'hF9C1D2;
     endcase
-    wire [2:0] c = ph[2:0];
+    wire [3:0] c = ph[3:0];
     // signal de test : -24 dB, sur les entrées désignées
-    wire [7:0] tsel = ctl[15:8] >> c;
+    wire [15:0] tsel = ctl[23:8] >> c;
     // Échantillon de la voie c. Auparavant adc >> ({c, 4'b0} + {c, 3'b0}) : la somme était
     // évaluée sur 7 bits (144 -> 16, 168 -> 40), si bien que les voies 7 et 8 émises vers le
     // réseau étaient les voies 2 et 3 décalées de 8 bits (relevé sur carte le 2026-12-14).
     reg [23:0] adc_c;
     always @* case (c)
-        3'd0: adc_c = adc[23:0];
-        3'd1: adc_c = adc[47:24];
-        3'd2: adc_c = adc[71:48];
-        3'd3: adc_c = adc[95:72];
-        3'd4: adc_c = adc[119:96];
-        3'd5: adc_c = adc[143:120];
-        3'd6: adc_c = adc[167:144];
-        default: adc_c = adc[191:168];
+        4'd0: adc_c = adc[23:0];
+        4'd1: adc_c = adc[47:24];
+        4'd2: adc_c = adc[71:48];
+        4'd3: adc_c = adc[95:72];
+        4'd4: adc_c = adc[119:96];
+        4'd5: adc_c = adc[143:120];
+        4'd6: adc_c = adc[167:144];
+        4'd7: adc_c = adc[191:168];
+        4'd8: adc_c = adc[215:192];
+        4'd9: adc_c = adc[239:216];
+        4'd10: adc_c = adc[263:240];
+        4'd11: adc_c = adc[287:264];
+        4'd12: adc_c = adc[311:288];
+        4'd13: adc_c = adc[335:312];
+        4'd14: adc_c = adc[359:336];
+        default: adc_c = adc[383:360];
     endcase
     wire [23:0] in_s = tsel[0] ? {{2{tone[23]}}, tone[23:2]} : adc_c;
     wire [23:0] in_a = in_s[23] ? -in_s : in_s;
@@ -273,14 +288,14 @@ module audio (
     wire [63:0] alsh = alive >> {c2, 3'b0};
     wire [23:0] o_s = alsh[7:0] != 0 ? f2s(jrd) : 24'h0;
     wire [23:0] o_a = o_s[23] ? -o_s : o_s;
-    // Choix d'une crête parmi 16 par multiplexeur explicite. Les décalages variables de 384 bits
+    // Choix d'une crête par multiplexeur explicite. Les décalages variables de 384 bits
     // (pk >> 24 c) étaient justes en simulation mais faux une fois synthétisés par XST : le bit 7
     // du décalage était perdu (crêtes 7 et 8 = crêtes 2 et 3 à +48 dB, relevé sur carte le
     // 2026-12-14 ; auparavant, sur 8 bits, la crête 11 et au-delà).
     // (blocs always plutôt qu'une fonction : XST 14.7 synthétise mal les sélections dans une fonction)
-    wire [3:0] ki = {1'b0, c}, ko = {1'b1, c2}, kr = reg_a[3:0];
-    reg [23:0] pki;
-    always @* case (ki)
+    // pki, pko : crêtes de l'entrée et de la sortie du pas en cours ; pkr, pkro : crêtes lues.
+    reg [23:0] pki, pkr, pko, pkro;
+    always @* case (c)
         4'd0: pki = pk[23:0];
         4'd1: pki = pk[47:24];
         4'd2: pki = pk[71:48];
@@ -298,27 +313,7 @@ module audio (
         4'd14: pki = pk[359:336];
         default: pki = pk[383:360];
     endcase
-    reg [23:0] pko;
-    always @* case (ko)
-        4'd0: pko = pk[23:0];
-        4'd1: pko = pk[47:24];
-        4'd2: pko = pk[71:48];
-        4'd3: pko = pk[95:72];
-        4'd4: pko = pk[119:96];
-        4'd5: pko = pk[143:120];
-        4'd6: pko = pk[167:144];
-        4'd7: pko = pk[191:168];
-        4'd8: pko = pk[215:192];
-        4'd9: pko = pk[239:216];
-        4'd10: pko = pk[263:240];
-        4'd11: pko = pk[287:264];
-        4'd12: pko = pk[311:288];
-        4'd13: pko = pk[335:312];
-        4'd14: pko = pk[359:336];
-        default: pko = pk[383:360];
-    endcase
-    reg [23:0] pkr;
-    always @* case (kr)
+    always @* case (reg_a[3:0])
         4'd0: pkr = pk[23:0];
         4'd1: pkr = pk[47:24];
         4'd2: pkr = pk[71:48];
@@ -336,6 +331,26 @@ module audio (
         4'd14: pkr = pk[359:336];
         default: pkr = pk[383:360];
     endcase
+    always @* case (c2)
+        3'd0: pko = pko_r[23:0];
+        3'd1: pko = pko_r[47:24];
+        3'd2: pko = pko_r[71:48];
+        3'd3: pko = pko_r[95:72];
+        3'd4: pko = pko_r[119:96];
+        3'd5: pko = pko_r[143:120];
+        3'd6: pko = pko_r[167:144];
+        default: pko = pko_r[191:168];
+    endcase
+    always @* case (reg_a[2:0])
+        3'd0: pkro = pko_r[23:0];
+        3'd1: pkro = pko_r[47:24];
+        3'd2: pkro = pko_r[71:48];
+        3'd3: pkro = pko_r[95:72];
+        3'd4: pkro = pko_r[119:96];
+        3'd5: pkro = pko_r[143:120];
+        3'd6: pkro = pko_r[167:144];
+        default: pkro = pko_r[191:168];
+    endcase
     reg go = 0; reg [31:0] gts = 0;                      // un tour d'émission (bascule), sa dernière date
     reg [15:0] n_rx_s1 = 0, n_rx_s2 = 0, n_tx_s1 = 0, n_tx_s2 = 0;
     wire [15:0] n_tx;
@@ -348,25 +363,28 @@ module audio (
             ph <= 0; mtl <= mt; tone_i <= tone_i + 1'b1;
             dac <= dacn;
             for (qa = 0; qa < 8; qa = qa + 1) if (alive[8*qa +: 8] != 0) alive[8*qa +: 8] <= alive[8*qa +: 8] - 1'b1;
-        end else if (!ph[3]) begin
-            ph <= (ph == 4'd7) ? 4'd15 : ph + 1'b1;
-            jra <= {c, mtl[6:0] - lat};
-            c1 <= c; v1 <= 1;
+        end else if (!ph[4]) begin
+            ph <= (ph == 5'd15) ? 5'd31 : ph + 1'b1;
+            if (!ph[3]) begin                            // pas 0 à 7 : sortie c aussi
+                jra <= {c[2:0], mtl[6:0] - lat};
+                c1 <= c[2:0]; v1 <= 1;
+            end
             twe <= 1; twa <= {c, mtl[5:0]}; twd <= s2f(in_s);
-            for (qa = 0; qa < 8; qa = qa + 1)
+            for (qa = 0; qa < 16; qa = qa + 1)
                 if (c == qa && in_a > pki) pk[24*qa +: 24] <= in_a;
-            if (ph == 4'd7 && mtl[2:0] == 3'b111) begin  // toutes les 8 dates : un tour d'émission
+            if (ph == 5'd15 && mtl[2:0] == 3'b111) begin // toutes les 8 dates : un tour d'émission
                 go <= ~go; gts <= mtl;
             end
         end
         if (v2) for (qa = 0; qa < 8; qa = qa + 1) if (c2 == qa) begin
             dacn[24*qa +: 24] <= o_s;
-            if (o_a > pko) pk[24*(8+qa) +: 24] <= o_a;
+            if (o_a > pko) pko_r[24*qa +: 24] <= o_a;
         end
         for (qa = 0; qa < 8; qa = qa + 1) if (f3[qa] != f2[qa]) alive[8*qa +: 8] <= 8'd255;
         // la lecture d'une crête la remet à zéro
         if (reg_re && reg_a[4]) for (qa = 0; qa < 16; qa = qa + 1) if (reg_a[3:0] == qa) pk[24*qa +: 24] <= 24'h0;
-        reg_rd <= reg_a[4] ? {8'h0, pkr} : {n_rx_s2, n_tx_s2};
+        if (reg_re && reg_a[4:3] == 2'b01) for (qa = 0; qa < 8; qa = qa + 1) if (reg_a[2:0] == qa) pko_r[24*qa +: 24] <= 24'h0;
+        reg_rd <= reg_a[4] ? {8'h0, pkr} : reg_a[3] ? {8'h0, pkro} : {n_rx_s2, n_tx_s2};
     end
 
     // ---------------------------------------------------------------- émission (clk)
@@ -383,13 +401,13 @@ module audio (
     assign n_tx = n_txr;
     // configuration du flux figée au départ de chaque paquet (une reprogrammation en cours
     // d'émission ne tronque pas la trame)
-    reg [31:0] cfg = 0; reg [4:0] tctq = 0; reg [1:0] tlq = 0;
-    reg [4:0] tctl_s; reg [31:0] tcfg_s; reg [1:0] tlg_s;  // réglages du flux `tslot`
+    reg [31:0] cfg = 0; reg [7:0] silq = 0; reg [4:0] tctq = 0; reg [1:0] tlq = 0;
+    reg [4:0] tctl_s; reg [31:0] tcfg_s; reg [7:0] tsil_s; reg [1:0] tlg_s;  // réglages du flux `tslot`
     always @* case (tslot)
-        2'd0: begin tctl_s = tctl0; tcfg_s = tcfg0; tlg_s = tlg[1:0]; end
-        2'd1: begin tctl_s = tctl1; tcfg_s = tcfg1; tlg_s = tlg[3:2]; end
-        2'd2: begin tctl_s = tctl2; tcfg_s = tcfg2; tlg_s = tlg[5:4]; end
-        default: begin tctl_s = tctl3; tcfg_s = tcfg3; tlg_s = tlg[7:6]; end
+        2'd0: begin tctl_s = tctl0; tcfg_s = tcfg0; tsil_s = tsil[7:0]; tlg_s = tlg[1:0]; end
+        2'd1: begin tctl_s = tctl1; tcfg_s = tcfg1; tsil_s = tsil[15:8]; tlg_s = tlg[3:2]; end
+        2'd2: begin tctl_s = tctl2; tcfg_s = tcfg2; tsil_s = tsil[23:16]; tlg_s = tlg[5:4]; end
+        default: begin tctl_s = tctl3; tcfg_s = tcfg3; tsil_s = tsil[31:24]; tlg_s = tlg[7:6]; end
     endcase
     wire [4:0] tct = act ? tctq : tctl_s;
     wire [1:0] lg = act ? tlq : tlg_s;
@@ -406,10 +424,11 @@ module audio (
     wire [4:0] tpos = lg == 2'd0 ? {2'b0, nsi[4:2]} : lg == 2'd1 ? {1'b0, nsi[5:2]} : nsi[6:2];
     wire [31:0] cfgs = cfg >> {tch, 2'b00};
     wire [3:0] chn = cfgs[3:0];
+    wire [7:0] sils = silq >> tch;
     reg [31:0] tbq = 0; reg zq = 0; reg [7:0] hbq = 0, tsbq = 0; reg [11:0] ni1 = 0, nsi1 = 0;
     always @(posedge clk) begin
-        tbq <= tb[{chn[2:0], ts0[5:0] + {1'b0, tpos}}];
-        zq <= chn[3];
+        tbq <= tb[{chn, ts0[5:0] + {1'b0, tpos}}];
+        zq <= sils[0];
         hbq <= hdr[{tslot, ni[5:0]}];
         tsbq <= ts0 >> {ni[1:0], 3'b000};
         ni1 <= ni; nsi1 <= nsi;
@@ -446,7 +465,7 @@ module audio (
                     if (tslot == 2'd3) begin pend <= 0; tx_hold <= 0; end else tslot <= tslot + 1'b1;
                 end else if (pend && !tx_hold) tx_hold <= 1;          // d'abord retenir l'émetteur du processeur
                 else if (pend && txq_idle) begin
-                    act <= 1; cfg <= tcfg_s; tctq <= tctl_s; tlq <= tlg_s; ts0 <= gend - {27'b0, fm_s};
+                    act <= 1; cfg <= tcfg_s; silq <= tsil_s; tctq <= tctl_s; tlq <= tlg_s; ts0 <= gend - {27'b0, fm_s};
                     k <= 0; crc <= 32'hFFFFFFFF; ni <= 0; nsi <= 12'hFD0;
                 end
                 else if (!pend) tx_hold <= 0;
