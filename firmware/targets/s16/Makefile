@@ -1,0 +1,153 @@
+# SD8 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
+# The bitstream itself needs ISE 14.7: `make firmware DEVICE=sd8` at the repository root.
+B := build
+plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
+REPO := ../../..
+PYTHON ?= python3
+HARNESS := $(REPO)/drivers/waves-lv1/tests/host_harness.c
+
+help:
+	@echo "make test             every test below (host and simulation)"
+	@echo "make test-mac        Ethernet MAC bench"
+	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, SD8)"
+	@echo "make test-audioswitch configuration switch of the audio block: nothing cut before the switch date"
+	@echo "make test-tunnel     SD8 0x53 tunnel against the simulated SD8 of the LV1 driver harness"
+	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
+	@echo "make test-cpu        processor self-test: host signature = simulated signature"
+	@echo "make test-top        complete simulated system: gateware + firmware against a simulated controller"
+	@echo "make test-pont-flash read-only JTAG to flash bridge, against a flash model"
+	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
+	@echo "make clean           remove build/"
+
+test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
+
+test-preamp:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/preamptest tests/host/preamptest.c $(HOSTFW)
+	$(PYTHON) tests/host/test_preamp.py $(B)/host/preamptest
+
+# Programmation du bloc audio aux limites matérielles (4 x 4), au-delà des 2 x 2 annoncés.
+test-audioprog:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=4 -DSG_MAX_RX=4 -o $(B)/host/audioprog tests/host/audioprog.c $(HOSTFW)
+	$(PYTHON) tests/host/test_audioprog.py $(B)/host/audioprog
+
+# Configuration switch of the audio block (issue 5): every register write with its sample time.
+test-audioswitch:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/audioswitch tests/host/audioswitch.c fw/audio.c $(HOSTFW)
+	$(PYTHON) tests/host/test_audioswitch.py $(B)/host/audioswitch
+
+test-servo:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/servotest tests/host/servotest.c fw/servo.c -lm
+	$(PYTHON) tests/host/test_servo.py $(B)/host/servotest
+
+test-mac:
+	@mkdir -p $(B)/sim
+	@for lw in 9 8; do \
+	  iverilog -g2005 -DRXLW=$$lw -o $(B)/sim/tb_mac_$$lw.vvp sim/tb_mac.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v || exit 1; \
+	  vvp -n $(B)/sim/tb_mac_$$lw.vvp | tee $(B)/sim/tb_mac_$$lw.log; \
+	  grep -q '^OK' $(B)/sim/tb_mac_$$lw.log || exit 1; \
+	done
+
+# Audio bench at 8, 16 and 32 samples per packet (LG = 0, 1, 2), then with sizes mixed per stream
+# (stream 0 and reception at 16 or 8, the other transmitted streams at other sizes).
+test-audio: test-audio-0 test-audio-1 test-audio-2 test-audio-mix
+test-audio-mix:
+	@mkdir -p $(B)/audiomix1 $(B)/audiomix2
+	iverilog -g2005 -DSIM -DLG=1 -DLG1=2 -DLG2=0 -DLG3=2 -o $(B)/audiomix1/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix1 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix1 16,32,8,32
+	iverilog -g2005 -DSIM -DLG=0 -DLG1=2 -DLG2=2 -DLG3=2 -o $(B)/audiomix2/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audiomix2 && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audiomix2 8,32,32,32
+test-audio-%:
+	@mkdir -p $(B)/audio$*
+	iverilog -g2005 -DSIM -DLG=$* -o $(B)/audio$*/tb.vvp sim/tb_audio.v rtl/audio/audio.v
+	cd $(B)/audio$* && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_audio.py $(B)/audio$* $(word $(call plus1,$*),8 16 32)
+
+test-adda:
+	@mkdir -p $(B)/adda
+	iverilog -g2005 -DSIM -o $(B)/adda/tb.vvp sim/tb_adda.v rtl/audio/adda.v
+	cd $(B)/adda && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/adda/tb.log
+
+test-mcu:
+	@mkdir -p $(B)/mcu
+	iverilog -g2005 -DSIM -o $(B)/mcu/tb.vvp sim/tb_mcu.v rtl/mcu/mcu_bus.v
+	cd $(B)/mcu && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/mcu/tb.log
+
+test-dna:
+	@mkdir -p $(B)/dna
+	iverilog -g2005 -DSIM -o $(B)/dna/tb.vvp sim/tb_dna.v rtl/dna.v
+	cd $(B)/dna && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/dna/tb.log
+
+test-pont-flash:
+	@mkdir -p $(B)/pont_flash
+	iverilog -g2005 -DSIM -o $(B)/pont_flash/tb.vvp sim/tb_pont_flash.v rtl/pont_flash/pont_flash.v
+	$(PYTHON) tests/sim/test_pont_flash.py prepare $(B)/pont_flash
+	cd $(B)/pont_flash && vvp -n tb.vvp > /dev/null
+	$(PYTHON) tests/sim/test_pont_flash.py check $(B)/pont_flash
+
+test-cpu:
+	@mkdir -p $(B)/cputest
+	$(MAKE) -s -C fw B=../$(B)/cputest SRC=../tests/cpu/cputest.c
+	cc -O1 -o $(B)/cputest/host tests/cpu/cputest.c
+	cd $(B)/cputest && iverilog -g2005 -o tb.vvp ../../sim/tb_cpu.v ../../rtl/soc.v ../../rtl/audio/sample_clock.v ../../rtl/cpu/rv32i.v
+	@h=$$($(B)/cputest/host); c=$$(cd $(B)/cputest && vvp -n tb.vvp | grep -E '^[0-9a-f]{8}$$'); \
+	 echo "host signature $$h, simulated core $$c"; [ "$$h" = "$$c" ]
+
+SEEDS ?= 1 2 3 4 5
+HOSTFW := fw/sg.c fw/servo.c fw/util.c
+test-sg:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/sgtest tests/host/sgtest.c $(HOSTFW) -lm
+	@for id in D IOX SD8; do \
+	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest $$id $$s || exit 1; done; \
+	done
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=1 -DSG_MAX_RX=1 -o $(B)/host/sgtest_1x1 tests/host/sgtest.c $(HOSTFW) -lm
+	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 SD8 $$s || exit 1; done
+
+# 0x53 tunnel against sim_tunnel, the simulated SD8 of the LV1 driver harness; 2 and 4 sample rates.
+test-tunnel:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/sgtest tests/host/sgtest.c $(HOSTFW) -lm
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_r2 tests/host/sgtest.c $(HOSTFW) -lm
+	sed -n '/---------- SD8 simulé/,/---------- rappels de LV1/p' $(HARNESS) > $(B)/host/sim_tunnel.inc
+	@grep -q 'sim_tunnel(void' $(B)/host/sim_tunnel.inc
+	cc -O1 -Wall -Wextra -I$(B)/host -o $(B)/host/tunnelref tests/host/tunnelref.c -lm
+	$(PYTHON) tests/host/test_tunnel.py $(B)/host/sgtest $(B)/host/sgtest_r2 $(B)/host/tunnelref
+
+# Operating mode from the output selector, address from the Device DNA, LED patterns.
+test-mode:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/fwtest tests/host/fwtest.c fw/mode.c fw/led.c fw/util.c
+	$(PYTHON) tests/host/test_mode.py $(B)/host/fwtest
+
+RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
+       rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
+TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna bascule
+test-top:
+	@mkdir -p $(B)/top $(B)/host
+	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"
+	cc -O1 -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_top tests/host/sgtest.c $(HOSTFW) -lm   # same RATES as fw/Makefile
+	@for sc in $(TOP_SCENARIOS); do \
+	  echo "--- scenario $$sc"; \
+	  mkdir -p $(B)/top/$$sc && cp $(B)/top/fw.hex $(B)/top/fw1.hex $(B)/top/$$sc/ || exit 1; \
+	  $(PYTHON) tests/sim/test_top.py prepare $(B)/top/$$sc $$sc || exit 1; \
+	  iverilog -g2005 -DSIM $$($(PYTHON) tests/sim/test_top.py defines $$sc) -o $(B)/top/$$sc/tb.vvp sim/tb_top.v $(RTL) || exit 1; \
+	  (cd $(B)/top/$$sc && vvp -n tb.vvp) || exit 1; \
+	  $(PYTHON) tests/sim/test_top.py check $(B)/top/$$sc $$sc $(B)/host/sgtest_top || exit 1; \
+	done
+
+fw:
+	$(MAKE) -C fw
+
+clean:
+	rm -rf build
+
+.PHONY: help test test-audio test-servo test-sg test-tunnel test-mode test-top test-mac test-cpu fw clean

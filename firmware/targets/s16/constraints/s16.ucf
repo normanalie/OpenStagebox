@@ -1,0 +1,78 @@
+# SD8 révision A (XC3S1400A-4FT256). Brochage : voir docs/hardware/behringer/sd8/fpga-pinout.md.
+# Sorties comme l'officiel : LVCMOS33, 6 mA, pente lente. Entrées sans tirage (straps des PHY).
+
+NET "fpgaclk" LOC = T8 | IOSTANDARD = LVCMOS33;
+NET "phy0_rclk" LOC = C16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy0_txen" LOC = F16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy0_txd<0>" LOC = F15 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy0_txd<1>" LOC = F14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy0_rxd<0>" LOC = D16 | IOSTANDARD = LVCMOS33;
+NET "phy0_rxd<1>" LOC = C15 | IOSTANDARD = LVCMOS33;
+NET "phy0_dv" LOC = D14 | IOSTANDARD = LVCMOS33;
+NET "phy0_err" LOC = D15 | IOSTANDARD = LVCMOS33;
+NET "phy1_rclk" LOC = K14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy1_txen" LOC = N16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy1_txd<0>" LOC = N14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy1_txd<1>" LOC = P16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phy1_rxd<0>" LOC = L14 | IOSTANDARD = LVCMOS33;
+NET "phy1_rxd<1>" LOC = L16 | IOSTANDARD = LVCMOS33;
+NET "phy1_dv" LOC = M15 | IOSTANDARD = LVCMOS33;
+NET "phy1_err" LOC = M16 | IOSTANDARD = LVCMOS33;
+NET "n_phyrst" LOC = C11 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phymdc" LOC = E14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "phymdio" LOC = E16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+
+NET "fpgaclk" TNM_NET = "fpgaclk";
+TIMESPEC "TS_fpgaclk" = PERIOD "fpgaclk" 62.5 ns HIGH 50 %;
+
+# Bus de registres du MCU (partagé avec la flash de configuration IC8) : tout est échantillonné
+# à 16 MHz, plus aucune horloge sur bille ordinaire.
+NET "spi_clk"  LOC = R14 | IOSTANDARD = LVCMOS33;
+NET "spi_mosi" LOC = P10 | IOSTANDARD = LVCMOS33;
+NET "sel0_n"   LOC = R5  | IOSTANDARD = LVCMOS33;
+NET "sel1_n"   LOC = T4  | IOSTANDARD = LVCMOS33;
+NET "spi_miso" LOC = T14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+# PLL audio CS2000 (IC9) : word clock fourni, port de configuration, horloge restituée.
+NET "pll_in"   LOC = P8  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "pll_cs_n" LOC = P9  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "pll_din"  LOC = T7  | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "pll_sck"  LOC = T10 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "pll_out"  LOC = R9  | IOSTANDARD = LVCMOS33;
+# La sortie de la PLL cadence le diviseur de mesure et toute la liaison TDM (rtl/audio/adda.v).
+NET "pll_out" CLOCK_DEDICATED_ROUTE = FALSE;
+NET "pll_clk" TNM_NET = "gpll";
+TIMESPEC "TS_pll" = PERIOD "gpll" 20 ns HIGH 50 %;
+TIMESPEC "TS_c" = FROM "gpll" TO "g16" TIG;
+# Lignes série vers le MCU (écoute seule)
+NET "u1tx" LOC = T11 | IOSTANDARD = LVCMOS33;
+NET "u1rx" LOC = R11 | IOSTANDARD = LVCMOS33;
+
+# Les domaines 16 MHz (bus du MCU) et 100 MHz (Ethernet) n'échangent que des signaux lents,
+# resynchronisés.
+NET "clk16" TNM_NET = "g16";
+NET "clk" TNM_NET = "g100";
+TIMESPEC "TS_a" = FROM "g16" TO "g100" TIG;
+TIMESPEC "TS_b" = FROM "g100" TO "g16" TIG;
+
+
+# Carte ADDA (connecteur X5) : convertisseurs CS5368 / CS4385 en TDM, ports de contrôle et chaîne
+# des préamplis (74HCT595). Voir docs/hardware/behringer/sd8/audio-converters-and-preamps.md.
+NET "mclk"       LOC = C4 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "bclk"       LOC = A5 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "fsync"      LOC = C5 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "adc_d0"     LOC = A6 | IOSTANDARD = LVCMOS33;
+NET "dac_d0"     LOC = M3 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "ada_sclk"   LOC = K1 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "ada_sdout"  LOC = K3 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "ada_slat"   LOC = L1 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "ada_soen_n" LOC = L2 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "cs_da_n"    LOC = L3 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "cs_ad_n"    LOC = M1 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+NET "adda_rst_n" LOC = N3 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
+# Domaine de la PLL (convertisseurs) vers et depuis le 16 MHz : bascules resynchronisées, bus
+# quasi statiques. Les données de l'ADC sont reprises dans une bascule d'entrée (IOB).
+TIMESPEC "TS_d" = FROM "g16" TO "gpll" TIG;
+# Écritures JTAG (USER2) : horloges de la chaîne de test, resynchronisées.
+NET "drck2" TNM_NET = "gjtag";
+NET "upd" TNM_NET = "gjtag";
+TIMESPEC "TS_j" = FROM "gjtag" TO "g16" TIG;
