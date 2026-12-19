@@ -260,11 +260,14 @@ fake_d.HANDLERS[(fake_d.S_STREAM, 0x1e)] = st_set_config
 # Écart volontaire à fake_d (Issue 1) : en identités STG et IOX, stream.get_caps annonce les
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
 # réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
-# chaque flux, 8, 16 ou 32. Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
+# chaque flux, 8, 16 ou 32. Voies : 18 au plus pour les deux premiers flux émis retenus, 8 pour
+# les suivants, 16 pour un flux reçu ; dans les deux sens, 48 + 4 x voies x échantillons <= 1 500
+# octets (LV1 remplit un flux jusque-là : 11 voies à 32 échantillons, relevé sur un S16).
+# Même règle que fw/sg.c (fpp_code, tx_accepted, rx_accepted), écrite
 # ici indépendamment. Les limites de flux d'une image d'essai (fw/sg.h,
 # SG_MAX_TX et SG_MAX_RX) se passent par l'environnement, comme au banc compilé.
 MAX_TX, MAX_RX = int(os.environ.get('SG_MAX_TX', 2)), int(os.environ.get('SG_MAX_RX', 2))
-SIZES, MAX_CH, REFUSED = (8, 16, 32), 8, 0x27
+SIZES, MAX_CH, MAX_CH_HI, MAX_RX_CH, MTU, REFUSED = (8, 16, 32), 18, 8, 16, 1500, 0x27
 
 
 def limited_caps(inputs, outputs):
@@ -280,12 +283,15 @@ def limited_set_config(dev, src, b, now):
     cfg = fake_d.parse_set_config(b)
     res, taken = [], 0
     for t in cfg['tx']:
-        ok = taken < MAX_TX and len(t['channels']) <= MAX_CH and t['fpp'] in SIZES   # 0 voie : flux d'horloge
+        n = len(t['channels'])                                                      # 0 voie : flux d'horloge
+        ok = taken < MAX_TX and n <= (MAX_CH if taken < 2 else MAX_CH_HI) and t['fpp'] in SIZES \
+            and 48 + 4 * n * t['fpp'] <= MTU
         taken += ok
         res.append(0 if ok else REFUSED)
     taken = 0
     for x in cfg['rx']:
-        ok = taken < MAX_RX and x['fpp'] in SIZES
+        n = len(x['map'])
+        ok = taken < MAX_RX and x['fpp'] in SIZES and n <= MAX_RX_CH and 48 + 4 * n * x['fpp'] <= MTU
         taken += ok
         res.append((0x0b if x['stream_flags'] == fake_d.ROUTED_RX_FLAGS else 0) if ok else REFUSED)
     return r[:16] + struct.pack('<%dH' % len(res), *res)
@@ -446,12 +452,12 @@ class Scenario:
         b = struct.pack('<III6sH16sIHH', 2, rnd.choice(TOKENS), 48000, rnd.choice(MASTERS), 9,
                         rnd.randbytes(16), 1, ntx, nrx)
         for i in range(ntx):
-            n = rnd.randrange(9)
+            n = rnd.choice([rnd.randrange(9), rnd.randrange(26)])   # au-delà de 8, de 18 et de 1 500 octets
             e = struct.pack('<6sHHHHHHH', rnd.choice(SLAVES), i, rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                             0x80, 0, n) + struct.pack('<%dH' % n, *[rnd.randrange(16) for _ in range(n)])
             b += e + b'\0' * (-len(e) % 4)
         for i in range(nrx):
-            n = rnd.randrange(9)
+            n = rnd.choice([rnd.randrange(9), rnd.randrange(20)])   # au-delà de 16 et de 1 500 octets
             b += struct.pack('<6sHHHHH', rnd.choice(SLAVES), rnd.randrange(64), 0, rnd.choice([8, 16, 16, 32, 64]),
                              rnd.choice([0x80, 0x80, 0x0380]), n)
             b += struct.pack('<%dH' % (2 * n), *[rnd.randrange(16) for _ in range(2 * n)])
@@ -674,6 +680,40 @@ def check_handover(bench, identity, mac):
     return ok1 and ok2
 
 
+def check_wide_streams(bench, identity, mac):
+    """Flux larges, valeurs écrites à la main (pas l'oracle) : le set_config relevé face à LV1 sur un
+    S16 le 2026-12-19 avec IN 1-16 patchées (deux flux vers le serveur, 32 échantillons : 11 voies,
+    entrées 0 à 10, puis 1 voie, entrée 11), 16 + 2 voies à 16 échantillons, 12 + 1 sorties reçues ;
+    refus (0x27) au-delà de 18 voies émises, 16 reçues ou de 1 500 octets par trame."""
+    serv = bytes.fromhex('0a00000a0b0c')
+    def tx(i, chans, fpp):
+        e = struct.pack('<6sHHHHHHH', serv, i, 20 + i, 0, fpp, 0x40, 0, len(chans)) + struct.pack('<%dH' % len(chans), *chans)
+        return e + bytes(-len(e) % 4)
+    def rx(n, fpp):
+        return struct.pack('<6sHHHHH', serv, 30 + n, 0, fpp, 0x80, n) + b''.join(struct.pack('<HH', k, k) for k in range(n))
+    def cfg(tok, txs, rxs):
+        return struct.pack('<III6sH16sIHH', 2, tok, 48000, MASTERS[0], 9, bytes(16), 1, len(txs), len(rxs)) + b''.join(txs + rxs)
+    cases = [('réel 11 + 1 voies, 32 éch., reçus 11 + 1', cfg(0x51000001, [tx(0, list(range(11)), 32), tx(1, [11], 32)],
+                                                             [rx(11, 32), rx(1, 32)]), [0, 0, 0, 0]),
+             ('16 + 2 voies, 16 éch., reçus 12', cfg(0x51000002, [tx(0, list(range(16)), 16), tx(1, [16, 17], 16)],
+                                                     [rx(12, 16)]), [0, 0, 0]),
+             ('18 voies à 8 et 16 éch., reçus 16 à 8', cfg(0x51000003, [tx(0, list(range(18)), 8), tx(1, list(range(18)), 16)],
+                                                           [rx(16, 8)]), [0, 0, 0]),
+             ('refus : 12 voies à 32 (1 584 octets), 19 voies à 8, 22 à 16 ; reçus 12 à 32, 17 à 8',
+              cfg(0x51000004, [tx(0, list(range(12)), 32), tx(1, list(range(19)), 8), tx(2, list(range(22)), 16)],
+                  [rx(12, 32), rx(17, 8)]), [REFUSED] * 5)]
+    q = lambda body: (mac + C1 + b'\x89\x08' + header(3, 1, 0x65, 0x1e, 0x02) + body).hex()
+    got = run_bench(bench, ['H 0 %d %s' % (i, q(c[1])) for i, c in enumerate(cases)], (identity, mac.hex()))
+    ok = True
+    for (name, _, want), g in zip(cases, got):
+        f = next((bytes.fromhex(x[2:]) for x in g if x.startswith('F ') and bytes.fromhex(x[2:])[:6] == C1), b'')
+        res = list(struct.unpack_from('<%dH' % len(want), f, 36 + 16)) if len(f) >= 52 + 2 * len(want) else None
+        good = f[36:40] == bytes(4) and res == want
+        print('%s : flux larges, %s : %s' % (identity, name, 'conforme' if good else 'FAUX %s' % res))
+        ok = ok and good
+    return ok
+
+
 def check_reflash(bench, identity, mac):
     """Mise à jour par LV1 (directives § 5) : toute opération du service 4 autre que get_version
     reçoit l'erreur 0x27, sans rien d'autre ; get_version marche toujours après."""
@@ -769,6 +809,8 @@ def main():
             sys.exit(1)
     ok = check_iox(bench, s.mac) if identity == 'IOX' else check_stg(bench, s.mac) if identity == 'STG' else True
     ok = check_non_owner(bench, identity, s.mac) and ok
+    if identity != 'D' and MAX_TX >= 2 and MAX_RX >= 2:
+        ok = check_wide_streams(bench, identity, s.mac) and ok
     ok = check_handover(bench, identity, s.mac) and ok
     print('identité %s, graine %d : %d commandes, %d trames émises identiques à la référence%s' % (
         identity, seed, len(s.cmds), frames, ' (%d réponses firmware vérifiées à part)' % s.skipped_fw if s.skipped_fw else ''))

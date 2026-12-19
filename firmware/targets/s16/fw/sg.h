@@ -38,7 +38,15 @@
 #if SG_MAX_TX < 1 || SG_MAX_TX > SG_HW_TX || SG_MAX_RX < 1 || SG_MAX_RX > 4
 #error "SG_MAX_TX vaut 1 à SG_HW_TX, SG_MAX_RX 1 à 4"
 #endif
-#define SG_MAX_CH     8
+/* Voies d'un flux émis : 18 pour les emplacements 0 et 1 du bloc (16 entrées et les 2 voies AES de
+ * la STG-1608, muettes), 8 pour les emplacements 2 et 3. Voies d'un flux reçu : 16 positions dans
+ * la carte de réception. Dans les deux sens, une trame de 48 octets d'en-tête et 4 x voies x
+ * échantillons au plus SG_MTU octets : LV1 remplit un flux jusque-là (11 voies à 32 échantillons,
+ * 22 à 16, 45 à 8), relevé sur un S16 le 2026-12-19. */
+#define SG_MAX_CH     18
+#define SG_MAX_CH_HI  8             /* emplacements d'émission 2 et 3 */
+#define SG_MAX_RX_CH  16
+#define SG_MTU        1500
 #define SG_NIN        16            /* entrées du bloc audio (S16 : IN 1-16) */
 #define SG_STREAM_REFUSED 0x27      /* code choisi par nous : la réaction de LV1 n'est pas connue */
 

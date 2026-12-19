@@ -342,13 +342,18 @@ static unsigned fpp_code(unsigned f) { return f == 8 ? 0 : f == 16 ? 1 : f == 32
  * de set_config. `taken` : flux du même sens déjà retenus avant celui-ci, dans l'ordre du set_config.
  * A transmit stream with no channel is accepted: as clock master, LV1 asks for one towards the
  * server (its clock stream), and a master sends it header-only packets at Fs / fpp. */
+/* n voies au plus `max`, taille connue, trame de 48 + 4 x n x fpp octets au plus SG_MTU. */
+static int stream_ok(unsigned n, unsigned fpp, unsigned max)
+{
+    return n <= max && fpp_code(fpp) < 3 && n * fpp <= (SG_MTU - 48) / 4;
+}
 static int tx_accepted(const uint8_t *e, unsigned n, unsigned taken)
 {
-    return taken < SG_MAX_TX && n <= SG_MAX_CH && fpp_code(get16(e + 12)) < 3;
+    return taken < SG_MAX_TX && stream_ok(n, get16(e + 12), taken < 2 ? SG_MAX_CH : SG_MAX_CH_HI);
 }
-static int rx_accepted(const uint8_t *e, unsigned taken)
+static int rx_accepted(const uint8_t *e, unsigned n, unsigned taken)
 {
-    return taken < SG_MAX_RX && fpp_code(get16(e + 10)) < 3;
+    return taken < SG_MAX_RX && stream_ok(n, get16(e + 10), SG_MAX_RX_CH);
 }
 
 /* ------------------------------------------------------------------ requêtes */
@@ -588,7 +593,7 @@ static uint8_t *body_set_config(sg_t *s, uint8_t *b, const uint8_t *q, unsigned 
     for (unsigned i = 0; i < nrx && b + 2 <= OUT_END; i++, b += 2) {
         unsigned res = 0;
         if (cfg_next_rx(&it, &e, &n)) {
-            if (hw && !rx_accepted(e, taken)) res = SG_STREAM_REFUSED;
+            if (hw && !rx_accepted(e, n, taken)) res = SG_STREAM_REFUSED;
             else { taken++; if (get16(e + 12) == ROUTED_RX_FLAGS) res = 0x0b; }
         } else if (hw) res = SG_STREAM_REFUSED;
         put16(b, res);
@@ -973,7 +978,7 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
         return 0;
     }
     unsigned lgs = 0, f32 = 0;                            /* registre 18 ; un flux reçu de 32 ? */
-    uint32_t sil = 0;                                     /* registre 19 */
+    uint32_t sil[2] = { 0, 0 }, ext = 0;                  /* registres 19, 22, 23 */
     cfg_begin(s, &it);
     /* Esclave pas encore verrouillé : nos dates ne sont pas celles du maître, le récepteur jetterait
      * ou placerait mal nos paquets. Rien n'est émis ; audio_follow reprogramme au verrouillage. */
@@ -988,22 +993,26 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
         put32(h + 28, token);
         put16(h + 44, fpp); put16(h + 46, get16(e + 8));   /* flux distant (hypothèse : champ +8) */
         for (unsigned k = 0; k < 48; k++) sg_audio_reg(13, ntx << 14 | k << 8 | h[k]);
-        /* Code de voie sur 5 bits : entrée 0 à 15, 16 = silence (voie annoncée sans entrée) ;
-         * bits 3:0 dans les registres 14 à 17, bit 4 dans le registre 19 (8 bits par flux). */
-        uint32_t cfg = 0;
-        for (unsigned k = 0; k < 8; k++) {
+        /* Code de voie sur 5 bits : entrée 0 à 15, 16 = silence (voie annoncée sans entrée).
+         * Voies 0 à 7 : bits 3:0 dans les registres 14 à 17, bit 4 dans le registre 19 (8 bits par
+         * flux). Flux 0 et 1 seulement : voies 8 à 15 dans les registres 20 et 21 (bits 3:0) et 22
+         * (bit 4, 8 bits par flux), voies 16 et 17 dans le registre 23 (5 bits chacune). */
+        uint32_t cf[2] = { 0, 0 };                        /* bits 3:0 des voies 0 à 7, 8 à 15 */
+        for (unsigned k = 0; k < (ntx < 2 ? SG_MAX_CH : 8u); k++) {
             unsigned in = k < n ? get16(e + 20 + 2 * k) : SG_NIN;
-            if (in < SG_NIN) cfg |= (uint32_t)in << (4 * k);
-            else sil |= 1u << (8 * ntx + k);
+            uint32_t code = in < SG_NIN ? in : 16;
+            if (k < 16) { cf[k >> 3] |= (code & 15) << 4 * (k & 7); sil[k >> 3] |= (code >> 4) << (8 * ntx + (k & 7)); }
+            else ext |= code << (10 * ntx + 5 * (k - 16));
         }
-        sg_audio_reg(14 + ntx, cfg);                      /* voies : 14, 15, 16, 17 */
-        sg_audio_reg(8 + ntx, 0x10 | n);
+        sg_audio_reg(14 + ntx, cf[0]);                    /* voies : 14, 15, 16, 17 */
+        if (ntx < 2) sg_audio_reg(20 + ntx, cf[1]);       /* voies 8 à 15 : 20, 21 */
+        sg_audio_reg(8 + ntx, 0x10 | (n & 15) | (n & 16) << 1);   /* nombre de voies : bits 5, 3:0 */
         ntx++;
     }
     cfg_skip_tx(&it);
     for (unsigned k = 0; k < 64; k++) sg_audio_reg(12, k << 4);            /* carte vidée */
     while (cfg_next_rx(&it, &e, &n)) {
-        if (!rx_accepted(e, nrx)) continue;
+        if (!rx_accepted(e, n, nrx)) continue;
         lgs |= fpp_code(get16(e + 10)) << (8 + 2 * nrx);
         if (get16(e + 10) == 32) f32 = 1;
         sg_audio_reg(4 + nrx, 0x80000000u | (uint32_t)(get16(e + 6) & 0x7f) << 24 |
@@ -1020,7 +1029,9 @@ unsigned sg_audio_program(const sg_t *s, uint32_t token, unsigned test)
     /* Retard de lecture : 48 échantillons, 80 si un flux reçu a des paquets de 32 (doit rester sous
      * 128 - le plus grand fpp reçu ; 80 n'est pas mesuré). Tailles des paquets : registre 18. */
     sg_audio_reg(18, lgs);
-    sg_audio_reg(19, sil);
+    sg_audio_reg(19, sil[0]);
+    sg_audio_reg(22, sil[1]);
+    sg_audio_reg(23, ext);
     sg_audio_reg(2, f32 ? 80u : 48u);
     sg_audio_reg(0, 1 | test << 8);
     return ntx << 8 | nrx;

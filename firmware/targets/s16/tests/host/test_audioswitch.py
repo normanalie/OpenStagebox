@@ -39,7 +39,8 @@ SG = b'\x89\x08'
 TA, TB = 0x11110001, 0x22220002
 MOFF = 0x40000000                          # slave: master counter = local counter + MOFF
 TC, TD, TE = 0x33330003, 0x44440004, 0x55550005
-TABLES = {0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
+TF = 0x66660006
+TABLES = {0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}
 SW_WRITE = 5                               # fw/audio.c: samples kept for the writes
 
 
@@ -76,6 +77,10 @@ CFG = {
     TD: ([tx(SERV, 0, 4, [0, 1, 2, 3], 8), tx(PC, 1, 6, [2, 3], 32)], [rx(SERV, 5, [(0xF00, 2), (0xF01, 3)], 8)]),
     # server buffer 80 with the PC driver: 16 and 32
     TE: ([tx(SERV, 0, 4, [0, 1, 2, 3], 16), tx(PC, 1, 6, [2, 3], 32)], [rx(SERV, 5, [(0xF00, 2)], 16)]),
+    # STG-1608 with its 18 inputs patched, server buffer 224: LV1 fills each stream up to 1,500 bytes,
+    # 11 channels of 32 samples, then the 7 others; received likewise, 11 + 1 outputs
+    TF: ([tx(SERV, 0, 4, list(range(11)), 32), tx(SERV, 1, 6, list(range(11, 18)), 32)],
+         [rx(SERV, 5, [(0xF00 + k, k) for k in range(11)], 32), rx(SERV, 7, [(0xF00, 11)], 32)]),
 }
 
 
@@ -270,6 +275,8 @@ checks += scenario_master(exe, ref)
 checks += scenario_master(exe, reference(exe, TC), TA, TC)      # buffer 80 to 224
 checks += scenario_master(exe, reference(exe, TE), TC, TE)      # 224 to 80, PC driver at 32
 checks += scenario_master(exe, reference(exe, TD), TA, TD)      # 80 to 40: gap of 8 samples
+checks += scenario_master(exe, reference(exe, TF), TC, TF)      # 224, 18 inputs patched: 11 + 7 channels
+checks += scenario_master(exe, reference(exe, TC), TF, TC)      # and back: 2,448 bytes on the wire first
 checks += scenario_slave(exe, ref, 'slave, no beacon')
 checks += scenario_slave(exe, ref, 'slave, beacon announcing the date ahead', t_cfg + 2000, nxt=TB, at=date)
 checks += scenario_slave(exe, ref, 'slave, beacon announcing the date 300 before it', date - 300, nxt=TB, at=date)

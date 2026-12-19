@@ -28,11 +28,12 @@
 #include "util.h"
 
 /* Samples, counted from the switch date: write once the last old packets have left (wire(),
- * from date - 1: two streams of 8 channels and 16 samples take about 5 samples); SW_WRITE
+ * from date - 1: two streams of 8 channels and 16 samples take about 5 samples, 11 + 7 channels
+ * of 32 samples about 10); SW_WRITE
  * samples are kept for the writes before the next packet leaves, else the emission is cut first. */
 #define SW_WRITE 5
 #define SW_PREP(rate) ((rate) / 250)   /* 4 ms before the date: list made, then wait */
-#define NREG 20                        /* registers 0 to 19 */
+#define NREG 24                        /* registers 0 to 23 */
 
 /* Registers of the audio block (rtl/audio/audio.v): what it holds (hw_reg) and what the next
  * configuration needs (nx_reg), its reception map (register 12 is the write port of the map),
@@ -40,7 +41,7 @@
 static uint32_t hw_reg[NREG], nx_reg[NREG];       /* hw_reg: all written by the first programming */
 static uint8_t hw_hdr[48 * SG_MAX_TX], nx_map[64];  /* streams announced to LV1 only */
 /* Header writes of the next configuration, in order: register 13 values; TX_ON + t stands for
- * "channels and switch-on of stream t" (registers 14 + t, then 8 + t). */
+ * "channels and switch-on of stream t" (registers 14 + t, 20 + t for streams 0 and 1, then 8 + t). */
 #define TX_ON 0xfff0u
 static uint16_t dl[SG_MAX_TX * 49], tok_dl[4 * SG_MAX_TX];
 static uint8_t dn, tok_n[SG_MAX_TX], all;
@@ -80,16 +81,23 @@ static unsigned stage(const sg_t *s, uint32_t token, unsigned test, int everythi
  * token, offset, delay, reception switch-on. */
 static void commit(void)
 {
-    static const uint8_t order[] = { 14, 15, 16, 17, 8, 9, 10, 11, 4, 5, 6, 7, 3, 1, 2, 0 };
+    static const uint8_t order[] = { 14, 15, 16, 17, 20, 21, 8, 9, 10, 11, 4, 5, 6, 7, 3, 1, 2, 0 };
     put(18, nx_reg[18]);
     put(19, nx_reg[19]);                               /* silent channels: read with each packet, as 18 */
+    put(22, nx_reg[22]);                               /* channels 8 to 17 of streams 0 and 1: likewise */
+    put(23, nx_reg[23]);
     /* Décalage avant toute mise en marche d'un flux : sinon le premier paquet part daté du compteur
      * local (relevé le 2026-12-17 au verrouillage d'un esclave, un paquet décalé de 171 millions
      * d'échantillons, et le serveur en erreur). */
     put(1, nx_reg[1]);
     for (unsigned i = 0; i < dn; i++) {
         unsigned e = dl[i];
-        if (e >= TX_ON) { e -= TX_ON; put(14 + e, nx_reg[14 + e]); put(8 + e, nx_reg[8 + e]); continue; }
+        if (e >= TX_ON) {
+            e -= TX_ON; put(14 + e, nx_reg[14 + e]);
+            if (e < 2) put(20 + e, nx_reg[20 + e]);
+            put(8 + e, nx_reg[8 + e]);
+            continue;
+        }
         audio_hw(13, e);
         hw_hdr[(e >> 14) * 48 + (e >> 8 & 63)] = (uint8_t)e;
     }
@@ -109,6 +117,9 @@ static unsigned fpp(const uint32_t *r, unsigned t)
     return 8u << (g == 3 ? 1 : g);
 }
 
+/* Channels of transmit stream t in a register image: bits 5 and 3:0 of register 8 + t. */
+static unsigned nch(const uint32_t *r, unsigned t) { return (r[8 + t] & 15) | (r[8 + t] >> 1 & 16); }
+
 /* Samples that the packets sent together at one date take on the wire, rounded up: preamble,
  * 48 bytes of header, the samples (4 bytes each; a packet with no channel is padded to 60 bytes),
  * check sequence and gap, at 100 Mb/s. */
@@ -116,7 +127,7 @@ static uint32_t wire(const uint32_t *r, uint32_t rate)
 {
     uint32_t bytes = 0;
     for (unsigned t = 0; t < SG_HW_TX; t++)
-        if (r[8 + t] & 0x10) bytes += 8 + 48 + ((r[8 + t] & 15) ? 4 * (r[8 + t] & 15) * fpp(r, t) : 12) + 4 + 12;
+        if (r[8 + t] & 0x10) bytes += 8 + 48 + (nch(r, t) ? 4 * nch(r, t) * fpp(r, t) : 12) + 4 + 12;
     return (bytes * (rate / 100) + 124999) / 125000;
 }
 

@@ -133,9 +133,10 @@ def cfg_body(token, txs, rxs):
 
 # Destination -> (flux distant, voies) pour chaque configuration : mêmes liens, nouveau jeton,
 # autres numéros de flux et autres voies, comme LV1 quand le tampon réseau du serveur change.
+# B : 18 voies vers le serveur (16 entrées et les 2 AES de la STG-1608), 1 200 octets par trame.
 SWITCH_CFG = {
     TA: {SERV: (1, [0, 1, 2, 3, 4, 5, 6, 7]), PC: (3, [0, 1])},
-    TB: {SERV: (4, [0, 1, 2, 3]), PC: (6, [2, 3])},
+    TB: {SERV: (4, list(range(18))), PC: (6, [2, 3])},
 }
 
 

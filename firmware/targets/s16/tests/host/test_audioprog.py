@@ -26,8 +26,8 @@ def body(txs, rxs):
     return head + b''.join(txs) + b''.join(rxs)
 
 
-def run(exe, b, rate=48000, slave=0):
-    out = subprocess.run([exe, str(rate), str(slave)], input=b, capture_output=True, check=True).stdout.decode().split('\n')
+def run(exe, b, rate=48000, slave=0, ident='IOX'):
+    out = subprocess.run([exe, str(rate), str(slave), ident], input=b, capture_output=True, check=True).stdout.decode().split('\n')
     regs = [(int(a), int(v, 16)) for a, v in (l.split() for l in out if l and not l.startswith('R'))]
     r = [l for l in out if l.startswith('R')][0].split()
     return regs, int(r[1]), int(r[2])
@@ -35,7 +35,7 @@ def run(exe, b, rate=48000, slave=0):
 
 exe = sys.argv[1]
 b = body([tx(MASTER, 0, 5, [0, 16, 3]),            # 3 voies : entrée 1, entrée 17 (absente), entrée 4
-          tx(SERV, 1, 2, list(range(9))),           # 9 voies : refusé (8 au plus)
+          tx(SERV, 1, 2, list(range(19))),          # 19 voies : refusé (18 au plus)
           tx(SERV, 2, 7, [7, 6], fpp=24),           # 24 échantillons par paquet : inconnu du bloc, refusé
           tx(SERV, 3, 9, [7]),                      # retenu en second flux
           tx(SERV, 4, 10, [0, 1]),                  # troisième
@@ -112,6 +112,58 @@ regs, ntx, nrx = run(exe, body([tx(SERV, 0, 3, [])], []))
 l3 = {a: v for a, v in regs if a not in (12, 13)}
 checks.append(('flux sans voie (flux d\'horloge) : retenu, allumé à 0 voie, voies en silence',
                (ntx, nrx) == (1, 0) and l3[8] == 0x10 and l3[14] == 0 and l3[19] & 0xFF == 0xFF))
+# Flux larges (STG-1608, 18 entrées dont 2 AES muettes, 12 sorties dont 8 vers les DAC). Voies 8 à
+# 15 des flux 0 et 1 : registres 20 et 21 (bits 3:0) et 22 (bit 4) ; voies 16 et 17 : registre 23 ;
+# nombre de voies : bits 5 et 3:0 du registre 8 + t.
+def image(regs):
+    l = {}
+    for a, v in regs:
+        if a != 12 and a != 13:
+            l[a] = v
+    return l, {v & 0x3FF for a, v in regs if a == 12 and v & 8}
+
+
+def rx_n(src, stream, n, fpp):
+    return rx(src, stream, [(k, k) for k in range(n)], fpp=fpp)
+
+
+# Le set_config relevé face à LV1 sur un S16 (2026-12-19, IN 1-16 patchées) : deux flux vers le
+# serveur, 32 échantillons, 11 voies (entrées 0 à 10) puis 1 voie (entrée 11). LV1 remplit chaque
+# flux jusqu'à 1 500 octets (48 + 11 x 32 x 4 = 1 456). Reçus : 11 + 1 sorties, de même.
+regs, ntx, nrx = run(exe, body([tx(SERV, 0, 20, list(range(11)), fpp=32), tx(SERV, 1, 21, [11], fpp=32)],
+                               [rx_n(SERV, 30, 11, 32), rx(SERV, 31, [(11, 11)], fpp=32)]), ident='STG')
+l, m = image(regs)
+checks.append(('réel : 11 + 1 voies à 32 éch. retenues (registres 8, 9 : 0x1b, 0x11)', (ntx, nrx) == (2, 2)
+               and (l[8], l[9]) == (0x1B, 0x11) and l[18] == 0xA0A))
+checks.append(('réel : voies 0 à 10 (14, 20), 11 en flux 1 (15), silences (19, 22, 23)',
+               l[14] == 0x76543210 and l[20] == 0xA98 and l[15] == 0xB and l[21] == 0
+               and l[19] & 0xFFFF == 0xFE00 and l[22] == 0xFFF8 and l[23] == 0x210 | 0x210 << 10))
+checks.append(('réel : reçus 11 + 1, rangs 0 à 7 -> DAC 0 à 7, 8 à 10 (casque, AES) ignorés',
+               m == {k << 4 | 8 | k for k in range(8)}))
+# 16 + 2 voies à 16 échantillons (16 entrées, puis les 2 AES, muettes) ; reçu 12 voies.
+regs, ntx, nrx = run(exe, body([tx(SERV, 0, 20, list(range(16))), tx(SERV, 1, 21, [16, 17])],
+                               [rx_n(SERV, 30, 12, 16)]), ident='STG')
+l, m = image(regs)
+checks.append(('16 + 2 voies à 16 éch. : 16 voies (0x30), 2 muettes, reçu 12 -> 8 DAC',
+               (ntx, nrx) == (2, 1) and (l[8], l[9]) == (0x30, 0x12) and l[14] == 0x76543210 and l[20] == 0xFEDCBA98
+               and l[19] & 0xFFFF == 0xFF00 and l[22] == 0xFF00 and l[23] == 0x210 | 0x210 << 10
+               and m == {k << 4 | 8 | k for k in range(8)}))
+# 18 voies, entrées aux rangs 16 et 17 : AES muettes en tête, entrées 0 à 15 ensuite.
+regs, ntx, nrx = run(exe, body([tx(SERV, 0, 20, [16, 17] + list(range(16)), fpp=8)], []), ident='STG')
+l, m = image(regs)
+checks.append(('18 voies à 8 éch. : rangs 16 et 17 = entrées 14 et 15 (registre 23), 0x32',
+               ntx == 1 and l[8] == 0x32 and l[14] == 0x54321000 and l[19] & 0xFF == 0x03
+               and l[20] == 0xDCBA9876 and l[22] & 0xFF == 0 and l[23] == 14 | 15 << 5))
+# Refus : au-delà de 1 500 octets (12 voies à 32), de 18 voies, de 8 voies pour les flux 3 et 4
+# (emplacements 2 et 3 du bloc) ; un flux reçu de plus de 16 voies ou de plus de 1 500 octets.
+regs, ntx, nrx = run(exe, body([tx(SERV, 0, 20, list(range(12)), fpp=32), tx(SERV, 1, 21, list(range(19)), fpp=8),
+                                tx(SERV, 2, 22, list(range(18)), fpp=8), tx(SERV, 3, 23, list(range(16))),
+                                tx(SERV, 4, 24, list(range(9))), tx(SERV, 5, 25, list(range(8)))],
+                               [rx_n(SERV, 30, 12, 32), rx_n(SERV, 31, 17, 8), rx_n(SERV, 32, 16, 16)]), ident='STG')
+l, m = image(regs)
+checks.append(('refus : 12 voies à 32, 19 voies, 9 voies en 3e flux ; 12 reçues à 32, 17 reçues',
+               (ntx, nrx) == (3, 1) and (l[8], l[9], l[10]) == (0x32, 0x30, 0x18) and l[16] == 0x76543210
+               and l[4] == 0x800C0B0A | 32 << 24))
 regs, ntx, nrx = run(exe, b, rate=96000)
 checks.append(('96 kHz : tout coupé', (ntx, nrx) == (0, 0) and all(v == 0 for a, v in regs if a in (0, 8, 9, 10, 11))))
 for name, ok in checks:
