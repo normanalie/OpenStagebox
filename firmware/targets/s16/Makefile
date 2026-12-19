@@ -16,10 +16,11 @@ help:
 	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
 	@echo "make test-adda       converter link: clocks from a PLL at 1024 or 512 x Fs, ADC and DAC data"
 	@echo "make test-mcu        register bus: version 0x80030002, mailbox, PLL routing with 0x0B = 2"
+	@echo "make test-fmeter     front-panel meter: 74HC595 model, 1 ms period, polarity, bit order, JTAG pattern"
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top
+test: test-sg test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-fmeter test-dna test-cpu test-top
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -80,6 +81,12 @@ test-mcu:
 	cd $(B)/mcu && vvp -n tb.vvp | tee tb.log
 	@grep -q '^OK' $(B)/mcu/tb.log
 
+test-fmeter:
+	@mkdir -p $(B)/fmeter
+	iverilog -g2005 -o $(B)/fmeter/tb.vvp sim/tb_front_meter.v rtl/front_meter.v
+	cd $(B)/fmeter && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/fmeter/tb.log
+
 test-dna:
 	@mkdir -p $(B)/dna
 	iverilog -g2005 -DSIM -o $(B)/dna/tb.vvp sim/tb_dna.v rtl/dna.v
@@ -112,7 +119,7 @@ test-mode:
 	$(PYTHON) tests/host/test_mode.py $(B)/host/fwtest
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
-       rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
+       rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/front_meter.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
 TOP_SCENARIOS ?= stg stg-512 iox erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
