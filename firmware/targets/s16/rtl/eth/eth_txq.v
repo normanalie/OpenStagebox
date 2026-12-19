@@ -53,7 +53,6 @@ module eth_txq(
     reg act = 0;
     reg [5:0] gap = 0;
     reg [31:0] crc = 0;
-    reg [10:0] L = 0;                    // octets de données, bourrage compris
     reg [10:0] lr = 0;                   // longueur fournie
     wire [13:0] kd = k - 14'd32;
     wire [10:0] bidx = kd[12:2];
@@ -70,7 +69,10 @@ module eth_txq(
     assign idle = !act && gap == 0;
     wire [7:0] b = (bidx < lr) ? (wv >> {bidx[1:0], 3'b000}) : 8'h00;
     wire [1:0] dd = b >> {kd[1:0], 1'b0};
-    wire [13:0] kf = 14'd32 + {1'b0, L, 2'b00};          // début du FCS
+    // Début et fin du FCS, rangés au départ de la trame d'après Ln, les octets de données bourrage compris : calculés
+    // à chaque cycle, l'additionneur et la comparaison qui suit dépassaient 10 ns sur la cible S16.
+    wire [10:0] Ln = (lenr < 11'd60) ? 11'd60 : lenr;
+    reg [13:0] kf = 0, kf16 = 0;
     wire [13:0] kfo = k - kf;
     wire [31:0] ncrc = ~crc;
     wire [1:0] df = ncrc >> {kfo[3:0], 1'b0};
@@ -83,7 +85,8 @@ module eth_txq(
                 if (gap != 0) gap <= gap - 1'b1;         // silence de 12 octets entre trames
                 else if (req_s[2] != ack && !hold) begin
                     act <= 1; k <= 0; crc <= 32'hFFFFFFFF;
-                    lr <= lenr; L <= (lenr < 11'd60) ? 11'd60 : lenr;
+                    lr <= lenr;
+                    kf <= 14'd32 + {1'b0, Ln, 2'b00}; kf16 <= 14'd48 + {1'b0, Ln, 2'b00};
                     sr <= stampr; tsl <= tnow;
                 end
             end else begin
@@ -92,7 +95,7 @@ module eth_txq(
                 if (k < 31) txd <= 2'b01;
                 else if (k == 31) txd <= 2'b11;
                 else if (k < kf) begin txd <= dd; crc <= crc2b(crc, dd); end
-                else if (k < kf + 14'd16) txd <= df;
+                else if (k < kf16) txd <= df;
                 else begin
                     txen <= 0; txd <= 0; act <= 0; gap <= 6'd48;
                     ack <= ~ack; n_sent <= n_sent + 1'b1;
