@@ -24,7 +24,10 @@ from openstagebox.packages.registry import Registry  # noqa: E402
 from openstagebox.platform.paths import resource_root  # noqa: E402
 
 
-def self_test(program: Path) -> dict:
+MACOS_ARCHS = ("arm64", "x86_64")
+
+
+def self_test(program: Path, arch: str | None = None) -> dict:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         alone = Path(tmp) / "usb drive é" / program.name          # a path with spaces and accents
         alone.parent.mkdir()
@@ -38,7 +41,8 @@ def self_test(program: Path) -> dict:
         env = {k: v for k, v in os.environ.items() if k.upper() in keep}
         env["PATH"] = os.path.join(os.environ.get("SYSTEMROOT", ""), "System32") if os.name == "nt" else "/usr/bin:/bin"
         out = Path(tmp) / "result.json"
-        r = subprocess.run([str(exe), "self-test", "--output", str(out)], env=env, cwd=tmp, timeout=180,
+        prefix = ["arch", f"-{arch}"] if arch else []
+        r = subprocess.run(prefix + [str(exe), "self-test", "--output", str(out)], env=env, cwd=tmp, timeout=180,
                            capture_output=True)
         if not out.exists():
             sys.exit(f"ERROR: the packaged program did not run (code {r.returncode}): {r.stderr.decode(errors='replace')}")
@@ -46,6 +50,26 @@ def self_test(program: Path) -> dict:
         if r.returncode or result["result"] != "passed" or not result["packaged"] or result["version"] != __version__:
             sys.exit("ERROR: self-test failed\n" + json.dumps(result, indent=2))
         return result
+
+
+def macos_architectures(program: Path) -> list[str]:
+    """Every Mach-O file of the app must hold Apple silicon and Intel code."""
+    from macholib.MachO import MachO
+    from macholib.mach_o import CPU_TYPE_NAMES
+    wanted, missing = set(MACOS_ARCHS), []
+    for f in program.rglob("*"):
+        if f.is_symlink() or not f.is_file():
+            continue
+        with f.open("rb") as h:
+            if h.read(4) not in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe", b"\xbe\xba\xfe\xca", b"\xfe\xed\xfa\xcf"):
+                continue
+        names = {CPU_TYPE_NAMES.get(h.header.cputype, "?") for h in MachO(str(f)).headers}
+        names = {"arm64" if n == "ARM64" else "x86_64" if n == "x86_64" else n for n in names}
+        if not wanted <= names:
+            missing.append(f"{f.relative_to(program)}: {', '.join(sorted(names))}")
+    if missing:
+        sys.exit("ERROR: not built for " + " and ".join(MACOS_ARCHS) + ":\n  " + "\n  ".join(missing))
+    return list(MACOS_ARCHS)
 
 
 def content(program: Path) -> list[str]:
@@ -72,7 +96,11 @@ def no_manufacturer_content(program: Path) -> int:
 
 def main() -> None:
     program = Path(sys.argv[1]).resolve()
+    archs = macos_architectures(program) if program.is_dir() else []
     result = self_test(program)
+    for arch in archs:                                          # Intel code under Rosetta on an Apple silicon Mac
+        if arch != platform.machine() and subprocess.run(["arch", f"-{arch}", "/usr/bin/true"]).returncode == 0:
+            self_test(program, arch)
     names = content(program)
     for wanted in ("THIRD_PARTY_NOTICES.md", "resource-index.json"):
         if not any(n.endswith(wanted) for n in names):
@@ -87,6 +115,7 @@ def main() -> None:
         "built": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_commit": os.environ.get("OPENSTAGEBOX_COMMIT") or (commit.stdout.strip() if commit else None) or None,
         "build_system": platform.platform(), "python": platform.python_version(),
+        **({"architectures": archs} if archs else {}),
         "file": {"name": published.name, "size": published.stat().st_size, "sha256": sha256_file(published)},
         "packages": [{"id": p.id, "version": p.version, "build": p.build, "validation": p.validation,
                       "redistribution": p.redistribution, "sha256": p.sha256 if p.kind == "firmware" else p.files}

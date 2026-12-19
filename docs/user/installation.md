@@ -32,7 +32,7 @@ hardware and of public resources. See the [disclaimer](../../DISCLAIMER.md).
 ## Windows and macOS
 
 1. Download OpenStagebox Manager from the [latest release](https://github.com/normanalie/OpenStagebox/releases/latest):
-   `OpenStagebox-Manager.exe` for Windows, `OpenStagebox-Manager-macos.zip` for macOS (Apple silicon).
+   `OpenStagebox-Manager.exe` for Windows, `OpenStagebox-Manager-macos.zip` for macOS 14 or newer (Apple silicon or Intel).
 2. Close LV1.
 3. Open the Manager. Nothing needs to be installed.
    - Windows may show a SmartScreen warning, because this release is not signed: choose **More info**, then

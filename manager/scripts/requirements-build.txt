@@ -1,5 +1,6 @@
 # Exact versions used for releases (build machine only; nothing of this is needed by the user).
 altgraph==0.17.5
+delocate==0.13.0; sys_platform == "darwin"
 hidapi==0.16.0
 iniconfig==2.3.1
 macholib==1.16.4; sys_platform == "darwin"
@@ -13,6 +14,7 @@ pyside6-essentials==6.12.1
 pytest==9.2.0
 setuptools==84.2.1
 shiboken6==6.12.1
+typing_extensions==4.16.0; sys_platform == "darwin"
 colorama==0.4.6; sys_platform == "win32"
 pefile==2024.8.26; sys_platform == "win32"
 pywin32-ctypes==0.2.3; sys_platform == "win32"
