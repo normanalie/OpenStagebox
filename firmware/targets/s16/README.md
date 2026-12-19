@@ -3,8 +3,8 @@
 > [!WARNING]
 > **This image was never loaded on a real S16.** An earlier bring-up image of this target (SD8 identity, 8 inputs)
 > ran on one S16 as clock slave, loaded over JTAG: audio in both directions, gain and 48 V (**Hardware**, for that
-> earlier file only). The 16 inputs, the STG-1608 identity and the clock stream of the master described below are
-> **Simulated** and compiled only. Load over JTAG only; do not write it to the S16's flash.
+> earlier file only). The 16 inputs, the STG-1608 identity, the clock stream of the master and the front-panel
+> meter described below are **Simulated** and compiled only. Load over JTAG only; do not write it to the S16's flash.
 
 FPGA image for the S16 revision with a Xilinx XC3S1400A-4FT256 (the same FPGA as the SD8 revision A). The S16's
 original controller (firmware 3.1) stays in place, as on the SD8: the gateware answers its register bus, and the
@@ -29,6 +29,8 @@ real S16), **Inferred**, **Unknown**.
 | ADC line B6 carries IN 1-8, A6 carries IN 9-16; IN 1 is in TDM slot 7, IN 8 in slot 0 | Verified (B6); A6 Inferred, same layout assumed (IN 9 in slot 7) |
 | The controller takes 16 gain bytes in the type 1 message (bits 6:0 step 0-19, bit 7 = 48 V), input 1 first | Inferred; the first 8 Verified |
 | C7 and N3 are reset lines of the boards' microcontrollers, held high by the original image while running | Verified (level), Inferred (function) |
+| The front-panel level meter is a bar of 8 LEDs behind one 74HC595 driven by the FPGA only: A4 data, B4 shift clock, A3 latch; Q0 = CLIP, Q1 = -3, Q2 = -6, Q3 = -9, Q4 = -12, Q5 = -18, Q6 = -30, Q7 = SIG; its output enable is already active | Inferred (board wiring and original image); LED polarity **Unknown** |
+| The controller writes the input selected on the front panel in bits 24:18 of register `0x0E` (0-15 = IN 1-16, 16 and above = AES50 channels) and sets bit 17 in headphone pair mode | Inferred; `0xFA000000` with IN 1 selected Verified |
 | E4, N4, R2: role unknown | Unknown, left as inputs |
 
 ## What this image does
@@ -45,6 +47,7 @@ real S16), **Inferred**, **Unknown**.
 | DAC data | M3 | 8 outputs, slot k = output k + 1 (**order not verified** on an S16) |
 | Serial line to the boards | P11 in; C6, L2 out | combinational copy, logged (256 bytes) and readable over JTAG |
 | Board returns | A7, L1 in, pull-up; T12 out | `A7 AND L1` sent back to the controller, which does not listen to it |
+| Front-panel meter | A4, B4, A3 out | one byte to the 74HC595 every 1 ms, computed by the processor; see [Front-panel meter](#front-panel-meter) |
 | Board resets | C7 (16 mA), N3 (12 mA) | follow bit 28 of register `0x0E`, set by the controller 250 ms before its board initialisation frames; low before that |
 | Everything else | | input with pull-down (BitGen `UnusedPin:Pulldown`) |
 
@@ -60,6 +63,7 @@ The processor program started as the SD8 target's. Differences:
 - **Audio**: 16 inputs, 8 outputs; up to 8 channels per transmitted stream, 2 streams each way announced. STG
   inputs 17-18 (AES) are silent; STG outputs 1-8 are XLR 1-8; headphone (outputs 9-10) and AES (11-12) are
   announced but not played (see below).
+- **Front-panel meter**: the bar shows the peak of the input selected on the front panel (see below).
 - **Clock stream**: as clock master, the controller asks for a transmitted stream with no channel towards its
   server. It is accepted and sent as header-only packets padded to 60 bytes, at sample rate / packet size.
 
@@ -75,19 +79,66 @@ should multiply the FPGA's word clock by 512, as on the SD8, which is what OpenS
 operation. Which front panel clock setting gives which mode, and what R9 is in the slave modes, are **Unknown**:
 this is why the divider is chosen by measurement rather than fixed.
 
+## Front-panel meter
+
+The original controller measures nothing: the FPGA must fill the meter's shift register. Every 20 ms the processor
+reads the peak of the input selected on the front panel (bits 24:18 of register `0x0E`; IN 1-16 only, the bar is
+off when an AES50 channel or a headphone pair is selected) and writes the bar to register `0x6C` (`R_FMETER`,
+bit k = Qk, 1 = LED lit). [`rtl/front_meter.v`](rtl/front_meter.v) sends it to the 74HC595 every 1 ms: latch low,
+8 bits MSB first (Q7 first) at 1 MHz, data changed on the falling clock edge, latch high.
+
+| Item | Value (provisional, never compared with the original image) |
+|---|---|
+| Thresholds, absolute 24-bit peak | SIG -50, -30, -18, -12, -9, -6, -3 dBFS, CLIP -0.5 dBFS; lit at or above |
+| Fall-back | level held 100 ms, then one LED less every 60 ms; CLIP held 1 s |
+| Peaks sent to the host | unchanged: a peak read by the front panel is kept until the host's next meter read |
+| LED polarity | assumed **active low** (LED lit by a 0 on its Q output); the board drawing contradicts itself |
+
+Front-panel gain and 48 V requests (type 2 messages that the controller leaves in its transmit mailbox) stay
+ignored: with the STG-1608 identity the host cannot be told about them and would overwrite them.
+
+### JTAG settings of the meter
+
+JTAG register 3 (USER2), written with [`tools/diagnostics/sd8_poke.py`](../../../tools/diagnostics/sd8_poke.py),
+changes the meter without rebuilding. It is 0 after loading, lost at power-off, and does not touch audio or the
+controller.
+
+| Bits | Effect |
+|---|---|
+| 7:0 | forced pattern, same logic as `R_FMETER` (bit k = Qk, 1 = lit) |
+| 8 | 1: show the forced pattern instead of the processor's |
+| 9 | 1: invert the polarity (LEDs active high) |
+| 10 | 1: reverse the bit order (Q0 <-> Q7) |
+
+```sh
+python3 tools/diagnostics/sd8_poke.py 3 0x101   # force CLIP only (Q0)
+python3 tools/diagnostics/sd8_poke.py 3 0x180   # force SIG only (Q7)
+python3 tools/diagnostics/sd8_poke.py 3 0x1FF   # force all 8 LEDs
+python3 tools/diagnostics/sd8_poke.py 3 0x100   # force none
+python3 tools/diagnostics/sd8_poke.py 3 0x200   # live meter, polarity inverted
+python3 tools/diagnostics/sd8_poke.py 3 0x600   # live meter, polarity inverted and order reversed
+python3 tools/diagnostics/sd8_poke.py 3 0       # back to the defaults
+```
+
+Reading a forced pattern: if `0x101` lights every LED except CLIP, the polarity is inverted (add `0x200`); if it
+lights SIG, the order is reversed (add `0x400`). Walk one bit (`0x101`, `0x102`, ... `0x180`) to identify each LED.
+Once known, the right setting becomes the default in `rtl/front_meter.v` (parameter `INVERT`) or in the firmware.
+
 ## Not done in this step
 
 - Headphone output: no FPGA line is known to feed the S16 headphone amplifier (the second DAC data ball M1 is a
   candidate, never checked). The STG headphone channels are announced and dropped.
 - AES inputs and outputs of the STG identity: the S16 has none; they stay silent.
-- ADAT, meter display outputs; reading the boards' acknowledgements in the firmware.
+- ADAT; reading the boards' acknowledgements in the firmware.
 - STG commands without an S16 equivalent are answered by echo and ignored: line output headroom (command 3),
   MIDI thru, Mic/Line (a gain of 0 dB is applied in Line position). The temperature read (command 6) returns the
   request.
 - STG meters: same layout as the IOX ones (16-byte header, one u32 per channel, outputs after the 18 inputs), not
   checked against a real STG.
 - Manager and USB programming: no update file is produced for the S16, and the Manager does not accept it.
-- A local front-panel gain change is overwritten by the next message from the host.
+- Front-panel gain and 48 V changes: ignored on purpose (see [Front-panel meter](#front-panel-meter)); the
+  front panel shows the host's settings.
+- Front-panel meter: thresholds, fall-back and LED polarity are provisional; AES50 channels are not metered.
 
 ## Commands
 
@@ -107,22 +158,23 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 |---|---|
 | `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data, mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
-| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build |
+| `test-fmeter` | front-panel meter: input chosen from `0x0E` (`0xFA000000` = IN 1, `0xFA3C0000` = IN 16, AES50 = off), thresholds at and below each limit, hold and fall-back against an independent model, peak sharing with the host; 74HC595 model: byte received bit for bit, 1 ms period, 1 MHz clock, 8 clock edges per latch, no latch edge while shifting, polarity, bit order, forced pattern |
+| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs |
 | `test-audio` | 16 inputs (both lines), 5-bit channel codes with silence, peaks of 16 inputs and 8 outputs, a stream with no channel (60-byte packets at the stream's rate) |
 | `test-sg` | control plane against the reference model with the D, IOX and STG identities; STG: firmware reply, 18 x 12 capabilities, presence name, `0x34` version and echoes, meters, `0x33` board information, settings echoed and applied to the preamplifiers |
 | `test-preamp`, `test-audioprog` | 16 gain bytes; channel codes and the clock stream (no channel) in the audio registers |
 | others | identical to the SD8 target: processor, Ethernet, register bus |
 
-### Resources (ISE 14.7, sources of commit 85e8bd4)
+### Resources (ISE 14.7, sources of commit 7ffa2b1)
 
 | Item | Value |
 |---|---|
-| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2) |
-| Slices, flip-flops | 6,885 of 11,264; 7,257 of 22,528 |
-| 100 MHz domain | 9.877 ns for 10 ns (0.123 ns margin); 0.005 ns was missing before the transmitter change of d9459da |
-| Processor program | 19,590 of 20,480 bytes |
-| Outputs | 26, as in the earlier image; A6 is a new input; L1 and A7 stay inputs |
-| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only |
+| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter |
+| Slices, flip-flops | 6,918 of 11,264; 7,290 of 22,528 |
+| 100 MHz domain | 9.887 ns for 10 ns (0.113 ns margin); all constraints met (PLL domain 14.028 ns for 20 ns) |
+| Processor program | 19,962 of 20,480 bytes |
+| Outputs | 29: the 26 of the earlier image plus A4, B4, A3 (meter); A6 is an input; L1 and A7 stay inputs |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `e34a4af661fa9e389f49e79ee92b8cfc70e866ead667df18d8b40050c236c924` |
 
 ## Proposed test of this image
 
@@ -139,7 +191,13 @@ off brings the original image back. Load `top.svf` over JTAG as for the earlier 
    outputs 1-8. Headphone and AES are not played.
 4. **Gain and 48 V, nothing connected to the inputs.** Gain over its range on inputs 1, 9 and 16, then 48 V on one
    input.
-5. Write a report with the exact `.svf` SHA-256, the status reads and what was seen.
+5. **Front-panel meter, nothing connected to the inputs.** Force each LED over JTAG
+   ([JTAG settings](#jtag-settings-of-the-meter)): `0x101` (CLIP only expected), `0x180` (SIG only), `0x1FF`, `0x100`,
+   then one bit at a time; note the polarity and order that light the right LED, and leave the register at the
+   setting found. Then, with a line-level generator on IN 1 selected on the front panel (no 48 V, gain at its lowest),
+   raise the level and note where each LED lights; select IN 2: the bar must follow the selected input. Check that
+   the host's meter for IN 1 still moves.
+6. Write a report with the exact `.svf` SHA-256, the status reads, the meter setting found and what was seen.
 
 ## Safety
 
