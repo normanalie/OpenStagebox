@@ -1,25 +1,28 @@
-// SD8 SoundGrid, V0 : le SD8 se présente sur un réseau SoundGrid (plan de contrôle seul).
+// S16 SoundGrid, étape « réseau seul » : le S16 se présente sur un réseau SoundGrid avec le
+// firmware de la cible SD8 (identité SD8 ou IOX, 8 x 8 voies), nappes des cartes filles débranchées.
 //
 //  - port A : MAC RMII (eth_rxq, eth_txq) relié au processeur RV32I (soc.v), qui exécute le
 //    firmware fw/ ; port B : horloge et lien seulement, rien n'est émis ;
-//  - bus de registres du MCU (mcu_bus.v) : mêmes réponses que la gateware officielle, pour que
-//    le MCU d'origine démarre et pilote les LED ; le bus SPI des périphériques est seulement écouté ;
-//  - état, console du firmware et console du MCU relus par JTAG (USER1, 13 312 bits,
-//    tools/diagnostics/sd8_read.py).
-//  - horloge audio : word clock vers la PLL CS2000 (rtl/audio), que le MCU configure à travers
-//    le FPGA ; la sortie de la PLL est seulement mesurée.
-//  - carte ADDA (rtl/audio/adda.v, docs/hardware/behringer/sd8/audio-converters-and-preamps.md) : horloges et données TDM
-//    des convertisseurs ; leurs ports de contrôle et la chaîne des préamplis sont aiguillés vers
-//    le bus des périphériques du MCU selon son registre 0x0B, comme la PLL ; gain et 48 V
-//    arrivent au MCU par la boîte de réception auxiliaire du port A, remplie par le firmware ;
-//  - registres de mise au point écrits par JTAG (USER2, tools/diagnostics/sd8_poke.py) : format TDM,
-//    boucle locale, signal de test, commandes de préamplis sans contrôleur.
-// Toutes les autres billes restent des entrées.
+//  - bus de registres du MCU (mcu_bus.v) : mêmes réponses que pour le SD8, sauf la version
+//    (0x80030002, celle qu'attend le MCU du S16), pour que le MCU d'origine démarre ;
+//  - PLL CS2000 : le MCU la programme par son bus des périphériques avec le registre 0x0B à 2
+//    (0 sur le SD8) ; c'est le seul périphérique de ce bus sur le S16 ;
+//  - cartes filles : le MCU leur parle lui-même en série (USART2, 38 400 bauds, bille P11) ; la
+//    ligne est recopiée telle quelle vers les cartes d'entrée (C6) et la carte des sorties (L2),
+//    et journalisée. Leurs retours (A7, L1) sont des ENTRÉES (L1 reçoit la sortie d'une porte de
+//    la carte des sorties : ne jamais la piloter) ; leur ET va vers le MCU (T12). Resets des
+//    microcontrôleurs des cartes (C7, N3) : bit 28 du registre 0x0E, comme le reset des
+//    convertisseurs du SD8 ;
+//  - convertisseurs (rtl/audio/adda.v) : horloges ADC et DAC sur deux jeux de billes, BCLK =
+//    MCLK = 256 x Fs quel que soit le rapport de la PLL (512 ou 1024 x Fs, mesuré) ; à cette
+//    étape une seule ligne de données ADC, B6 (IN 1-8), créneaux remis dans l'ordre des entrées ;
+//  - état, console du firmware et lignes série relus par JTAG (USER1, 15 360 bits ; les 13 312
+//    premiers ont la disposition de la cible SD8) ; registres de mise au point écrits par JTAG (USER2).
+// Toutes les autres billes restent des entrées (tirage vers le bas, réglage de BitGen).
 module top #(
     parameter RXPHASE = 3,               // instant d'échantillonnage de la réception, voir plus bas
     parameter RSTW = 22,
-    parameter GATE = 16000000,           // porte de mesure de la PLL, en cycles de 16 MHz
-    parameter SANS_PRE = 0)(             // 1 : sorties des 595 coupées quoi qu'il arrive (variante « no-preamps »)
+    parameter GATE = 16000000)(          // porte de mesure de la PLL, en cycles de 16 MHz
     input fpgaclk,
     output phy0_rclk, output phy0_txen, output [1:0] phy0_txd,
     input phy0_dv, input phy0_err, input [1:0] phy0_rxd,
@@ -30,10 +33,12 @@ module top #(
     input u1tx, input u1rx,
     // PLL audio CS2000 : word clock fourni, port de configuration, horloge restituée
     output pll_in, output pll_cs_n, output pll_din, output pll_sck, input pll_out,
-    // carte ADDA : convertisseurs (TDM), ports de contrôle et chaîne des préamplis (74HCT595)
-    output mclk, output bclk, output fsync, input adc_d0, output dac_d0,
-    output ada_sclk, output ada_sdout, output ada_slat, output ada_soen_n,
-    output cs_ad_n, output cs_da_n, output adda_rst_n
+    // convertisseurs : ADC (B6 = IN 1-8) et DAC, horloges séparées
+    output adc_mclk, output adc_bclk, output adc_fs, input adc_d1,
+    output dac_mclk, output dac_bclk, output dac_fs, output dac_d0,
+    // cartes filles : UART2 du MCU recopiée, retours, resets de leurs microcontrôleurs
+    input u2tx_mcu, output u2rx_mcu, output ado_tx, output da_tx, input ado_rx, input da_rx,
+    output ad_reset, output da_reset
 `ifdef SIM
     , input sim_clk100, input sim_clk16, output [1023:0] sim_dbg,
     input sim_drck, input sim_shift, output sim_tdo
@@ -194,13 +199,11 @@ module top #(
     wire [31:0] r0e, r0b, last_addr, last_data, last_raddr, last_rval;
     wire [15:0] r0e_n;
     wire [15:0] wcount, rcount, nframes, nbad, nspi;
-    wire mb_we, mb_go, mb_full, slat;
+    wire mb_we, mb_go, mb_full;
     wire [3:0] mb_a;
     wire [31:0] mb_wd;
     wire [15:0] mb_acks, mb_reads;
-    wire [7:0] nlat;
-    wire rp_act, rp_sclk, rp_sdo;                        // ré-émission vers les préamplis (mcu_bus)
-    mcu_bus mb (.clk(clk16), .sck(spi_clk), .sel0_n(sel0_n), .sel1_n(sel1_n), .mosi(spi_mosi),
+    mcu_bus #(.VERSION(32'h80030002)) mb (.clk(clk16), .sck(spi_clk), .sel0_n(sel0_n), .sel1_n(sel1_n), .mosi(spi_mosi),
                 .miso(miso), .miso_oe(miso_oe), .run((mcu_run & adda_alive) | j0[17]), .link({link1, link0}),
                 .led(led), .r0e(r0e), .r0b(r0b), .r0e_n(r0e_n),
                 .last_addr(last_addr), .last_data(last_data), .last_raddr(last_raddr),
@@ -208,41 +211,32 @@ module top #(
                 .nbad(nbad), .nspi(nspi), .minlo(), .minhi(), .fptr(), .wptr(), .sptr(),
                 .fra(7'd0), .frd(), .wra(6'd0), .wrd(), .sra(8'd0), .srd(),
                 .mb_we(mb_we), .mb_a(mb_a), .mb_wd(mb_wd), .mb_go(mb_go),
-                .mb_full(mb_full), .mb_acks(mb_acks), .mb_reads(mb_reads), .slat(slat), .nlat(nlat),
-                .rp_act(rp_act), .rp_sclk(rp_sclk), .rp_sdo(rp_sdo));
+                .mb_full(mb_full), .mb_acks(mb_acks), .mb_reads(mb_reads));
     assign spi_miso = miso_oe ? miso : 1'bz;
 
     // ---------------------------------------------------------------- PLL audio
     // Port de configuration : quand le MCU parle sur son bus des périphériques (SEL1) avec le
-    // registre 0x0B à 0, il s'adresse à la PLL. Ses lignes lui sont alors reliées telles quelles ;
+    // registre 0x0B à 2, il s'adresse à la PLL. Ses lignes lui sont alors reliées telles quelles ;
     // hors sélection, horloge et donnée restent à 0 (la PLL ne voit pas le trafic du bus de registres).
-    wire pll_sel = ~sel1_n & (r0b[2:0] == 3'd0);
+    wire pll_sel = ~sel1_n & (r0b[2:0] == 3'd2);
     assign pll_cs_n = ~pll_sel;
     assign pll_sck = pll_sel & spi_clk;
     assign pll_din = pll_sel & spi_mosi;
 
-    // Carte ADDA : 0x0B = 1 chaîne des préamplis, 2 ADC (CS5368), 3 DAC (CS4385). SCLK et SDIN
-    // sont communs aux trois ; seules les sélections diffèrent. Le verrou des 74HCT595 est donné
-    // à la fin d'une sélection avec 0x0B = 1 (mcu_bus). Sorties des préamplis coupées tant que
-    // le MCU n'a pas posé le bit 27 de 0x0E (première valeur envoyée), convertisseurs en reset
-    // tant qu'il n'a pas posé le bit 28.
-    // SCLK et SDIN : ré-émission des préamplis par le FPGA, sinon le MCU vers un convertisseur.
-    wire cnv_sel = ~sel1_n & (r0b[2:0] == 3'd2 || r0b[2:0] == 3'd3);
-    assign ada_sclk = rp_act ? rp_sclk : (cnv_sel & spi_clk);
-    assign ada_sdout = rp_act ? rp_sdo : (cnv_sel & spi_mosi);
-    assign cs_ad_n = ~(~sel1_n & (r0b[2:0] == 3'd2));
-    assign cs_da_n = ~(~sel1_n & (r0b[2:0] == 3'd3));
-    reg slat_q = 0, soen_q = 1, arst_q = 0, latched = 0;
-    always @(posedge clk16) begin
-        slat_q <= slat;
-        if (slat) latched <= 1;
-        // sorties des 595 actives seulement après un premier verrou valide ET le bit 27
-        soen_q <= ~(r0e[27] & latched) | j0[16] | (SANS_PRE != 0);
-        arst_q <= (j0[9:8] == 2'd0) ? r0e[28] : (j0[9:8] == 2'd1);
-    end
-    assign ada_slat = slat_q;
-    assign ada_soen_n = soen_q;
-    assign adda_rst_n = arst_q;
+    // ---------------------------------------------------------------- cartes filles
+    // Le MCU les commande par son USART2 (émission seule) : recopie combinatoire vers les deux
+    // connecteurs. Le MCU n'écoute pas leurs retours ; ils lui sont rendus quand même (ET, ligne
+    // au repos à 1), et les deux billes restent des entrées avec tirage vers le haut (UCF).
+    assign ado_tx = u2tx_mcu;
+    assign da_tx = u2tx_mcu;
+    assign u2rx_mcu = ado_rx & da_rx;
+    // Resets des microcontrôleurs des cartes : relâchés quand le MCU pose le bit 28 de 0x0E, qu'il
+    // pose 250 ms avant ses trames d'initialisation. j0[9:8] = 1 : forcés relâchés, 2 ou 3 : tenus.
+    reg arst_q = 0;
+    always @(posedge clk16) arst_q <= (j0[9:8] == 2'd0) ? r0e[28] : (j0[9:8] == 2'd1);
+    assign ad_reset = arst_q;
+    assign da_reset = arst_q;
+    wire adda_rst_n = arst_q;
 
     wire wclk, pll_clk;
     wire [23:0] trim;
@@ -259,12 +253,15 @@ module top #(
     pll_mon #(.GATE(GATE)) pm (.clk(clk16), .pll_out(pll_clk), .wclk(wclk), .mon(pll_m));
 
     // Console du MCU (T11) ; R11 est écoutée aussi, ce qui la garde en entrée sans tirage.
+    // P11 : trames du MCU vers les cartes filles (38 400 bauds).
     wire cap, drck, sel, shift, tdi, tdo;  // BSCAN, chaîne USER1 (plus bas)
     wire [13:0] x;                       // indice du bit de journal demandé par JTAG
     wire [13:0] xn = x + 1'b1;          // bit suivant : adresse de la console (lecture synchrone)
     wire [8:0] u0ptr, u1ptr; wire [7:0] ferr0, ferr1, u0rd, u1rd;
     uart_log ul0 (.clk(clk16), .rx(u1tx), .ptr(u0ptr), .ferr(ferr0), .ra(x[10:3]), .rd(u0rd));
     uart_log ul1 (.clk(clk16), .rx(u1rx), .ptr(u1ptr), .ferr(ferr1), .ra(x[10:3]), .rd(u1rd));
+    wire [8:0] u2ptr; wire [7:0] ferr2, u2rd;
+    uart_log ul2 (.clk(clk16), .rx(u2tx_mcu), .ptr(u2ptr), .ferr(ferr2), .ra(x[10:3]), .rd(u2rd));
 
     // ---------------------------------------------------------------- Device DNA
     // Lu une fois au démarrage ; le firmware en tire l'adresse MAC (docs/developer/firmware-architecture.md).
@@ -303,10 +300,8 @@ module top #(
              .mcu_r0e(r0e), .dbg(cdbg), .con_count(con_count), .con_clk(drck), .con_ra(xn[12:3]), .con_rd(con_rd));
 
     // ---------------------------------------------------------------- audio
-    // Flux SoundGrid reçus et émis sur le port A. Pas encore de convertisseurs : les entrées
-    // valent zéro (ou le signal de test), les sorties ne vont qu'aux mesures de crête.
     // Convertisseurs. j0[12] : boucle locale ADC -> DAC ; j0[13] : carré de 1 kHz à -20 dB sur
-    // les 8 sorties (essai sans réseau).
+    // les 8 sorties (essai sans réseau) ; j0[6:5] : rapport de la PLL forcé (adda.v).
     reg [5:0] sq = 0;
     reg tick_d = 0, adc_new_d = 0;
     always @(posedge clk16) begin
@@ -315,8 +310,16 @@ module top #(
     end
     wire [23:0] sqv = (sq < 6'd24) ? 24'h0CCCCC : 24'hF33334;
     wire [191:0] dac_v = j0[12] ? adc_v : j0[13] ? {8{sqv}} : aud_dac;
-    adda ad (.aclk(pll_clk), .cfg(j0[7:0]), .mclk(mclk), .bclk(bclk), .fs(fsync), .dout(dac_d0),
-             .din(adc_d0), .c16(clk16), .adc(adc_v), .adc_new(adc_new), .dac(dac_v),
+    // Ligne B6 : IN 1 dans le créneau 7, IN 8 dans le créneau 0 (relevé sur un S16) ; entrée k
+    // du bloc audio = créneau 7 - k. Sorties : créneau k = sortie k + 1, ordre non vérifié.
+    wire [191:0] adc_raw;
+    assign adc_v = {adc_raw[23:0], adc_raw[47:24], adc_raw[71:48], adc_raw[95:72],
+                    adc_raw[119:96], adc_raw[143:120], adc_raw[167:144], adc_raw[191:168]};
+    wire div4;
+    adda ad (.aclk(pll_clk), .cfg(j0[7:0]), .wclk(wclk),
+             .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .din(adc_d1),
+             .dac_mclk(dac_mclk), .dac_bclk(dac_bclk), .dac_fs(dac_fs), .dac_d0(dac_d0), .div4(div4),
+             .c16(clk16), .adc(adc_raw), .adc_new(adc_new), .dac(dac_v),
              .dac_upd(j0[12] ? adc_new_d : j0[13] ? adc_new_d : tick_d), .frames(adda_frames));
 
     audio au (.c16(clk16), .tick(tick), .st(st),
@@ -341,13 +344,13 @@ module top #(
         cdbg,                                                        // [215:88]
         con_count,                                                   // [87:72]
         rounds,                                                      // [71:64]
-        mb_acks[7:0], adda_frames[7:0], mb_full, adda_rst_n, ada_soen_n, mb_reads[2:0],
+        mb_acks[7:0], adda_frames[7:0], mb_full, adda_rst_n, div4, mb_reads[2:0],     // div4 : bit 45
         clkctl, trap, link1, link0, phy1_dv, phy0_dv, n_phyrst, locked, resetn,   // [63:32]
         MAGIC };                                                     // [31:0]
 
     // Chaîne USER1 : HDR bits d'état (photographiés à la capture), puis les journaux lus
-    // directement en mémoire : console du firmware (1024 caractères), lignes série T11 et R11
-    // (256 caractères chacune). Bit de poids faible en premier.
+    // directement en mémoire : console du firmware (1024 caractères), lignes série T11, R11 et
+    // P11 (256 caractères chacune). Bit de poids faible en premier.
     reg [34:0] jsr = 0;                  // chaîne USER2, voir plus bas
 `ifdef SIM
     assign sim_dbg = dbg;
@@ -390,6 +393,7 @@ module top #(
         3'b0??: lb = con_rd[x[2:0]];
         3'b100: lb = u0rd[x[2:0]];
         3'b101: lb = u1rd[x[2:0]];
+        3'b110: lb = u2rd[x[2:0]];
         default: lb = 1'b0;
     endcase
     assign tdo = (bc < HDR) ? sr[0] : lb;

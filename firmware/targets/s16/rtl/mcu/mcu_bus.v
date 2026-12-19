@@ -1,4 +1,6 @@
-// Esclave du bus de registres du MCU (STM32 du SD8), suréchantillonné (validé sur carte avec le firmware MCU 3.1).
+// Esclave du bus de registres du MCU (STM32 du S16), suréchantillonné. Repris de la cible SD8
+// (validé sur un SD8 avec le firmware MCU 3.1) : même trame ; seuls changent la version attendue
+// et l'absence de chaîne de préamplis sur le bus des périphériques.
 //
 // Les trois lignes du bus sont échantillonnées à 16 MHz (l'horloge du quartz, disponible dès
 // la fin de la configuration, sans attendre le DCM) : un rebond sur un front ne peut plus
@@ -12,9 +14,8 @@
 //  - écriture : trame adresse (bit 31 à 0) puis trame donnée ;
 //  - lecture : trame adresse avec bit 31 à 1, puis trame « donnée » pendant laquelle le MCU
 //    lit MISO après chacun des fronts montants 2 à 33.
-// Bus SPI « périphériques » (SEL1 à 0, octets, poids fort en premier, front montant) : le MCU
-// y parle à la PLL, aux convertisseurs et aux préamplis selon le registre 0x0B. Ici il est
-// seulement journalisé.
+// Bus SPI « périphériques » (SEL1 à 0, octets, poids fort en premier, front montant) : sur le
+// S16 le MCU n'y parle qu'à la PLL (registre 0x0B à 2). Ici il est seulement journalisé.
 //
 // Journaux (premiers événements depuis la configuration, puis arrêt quand ils sont pleins) :
 //  - trames : 128 mots de 64 bits {type, lecture, nb de fronts[5:0], date[23:0], valeur[31:0]}
@@ -27,14 +28,9 @@
 // (mb_go). Le MCU lit l'état en 0x43002 (bit 0 = tampon 0 plein), les mots en 0x42000 + i, et
 // acquitte en écrivant 1 en 0x43002. Le tampon 1 (0x42100) reste toujours vide.
 //
-// Préamplis : la chaîne de 74HCT595 ne voit jamais l'horloge du MCU. Pendant une sélection SEL1
-// faite avec 0x0B à 1, les bits sont rangés ici (échantillonnés à 16 MHz) ; si la sélection
-// compte exactement 72 fronts et que 0x0B a bien été écrit, le FPGA ré-émet lui-même les 72 bits
-// (rp_sclk, rp_sdo, 1 MHz) puis donne le verrou `slat` (250 ns). Toute autre sélection (trame
-// parasite au démarrage, longueur fausse, rebond) ne verrouille rien, et ce qui est verrouillé
-// est exactement ce que le FPGA a compté. Le trafic des convertisseurs (0x0B = 2, 3) passe par
-// la même ligne d'horloge et laisse des déchets dans les registres à décalage, jamais verrouillés.
-module mcu_bus(
+// Préamplis et convertisseurs : sur le S16 le MCU les commande lui-même par trames série (USART2)
+// vers les cartes filles, recopiées par top.v ; ce module n'a pas de chaîne de 74HCT595 à servir.
+module mcu_bus #(parameter VERSION = 32'h80030002)(   // attendu par le MCU dans le registre 0x10
     input clk,                           // 16 MHz
     input sck, input sel0_n, input sel1_n, input mosi,
     output reg miso = 0, output reg miso_oe = 0,
@@ -52,11 +48,7 @@ module mcu_bus(
     input [5:0] wra, output [63:0] wrd,
     input [7:0] sra, output [15:0] srd,
     input mb_we, input [3:0] mb_a, input [31:0] mb_wd, input mb_go,
-    output reg mb_full = 0, output reg [15:0] mb_acks = 0, output reg [15:0] mb_reads = 0,
-    output reg slat = 0, output reg [7:0] nlat = 0,
-    output reg rp_act = 0, output reg rp_sclk = 0, output reg rp_sdo = 0);
-
-    localparam VERSION = 32'h80020000;   // attendu par le MCU dans le registre 0x10
+    output reg mb_full = 0, output reg [15:0] mb_acks = 0, output reg [15:0] mb_reads = 0);
 
     // Registre 0x0F, lu par le MCU toutes les 100 ms pour ses LED (docs/developer/firmware-architecture.md
     // § 1 ter) : bit 2 = port A sans lien, bit 3 = port B sans lien, bits 0 et 1 = défaut A et B.
@@ -87,7 +79,7 @@ module mcu_bus(
     end
     wire rise = ck[2:1] == 2'b01, fall = ck[2:1] == 2'b10;
     wire sel0 = !s0[1], sel0_end = s0[2:1] == 2'b01;
-    wire sel1 = !s1[1], sel1_beg = s1[2:1] == 2'b10;
+    wire sel1 = !s1[1];
     wire m = mo[1];
 
     reg [23:0] ts = 0;
@@ -130,11 +122,6 @@ module mcu_bus(
     reg [2:0] sn = 0;
     reg [7:0] ss = 0;
     reg sfirst = 0;
-    reg [2:0] lw = 0;
-    reg [6:0] p72 = 0;                   // fronts montants dans la sélection SEL1 en cours
-    reg [71:0] psh = 0, rq = 0;          // bits reçus du MCU, bits en cours de ré-émission
-    reg [6:0] rn = 0; reg [3:0] rph = 0;
-    reg r0b_set = 0;                     // 0x0B écrit au moins une fois
 
     always @(posedge clk) begin
         fwe <= 0; wwe <= 0; swe <= 0;
@@ -158,7 +145,7 @@ module mcu_bus(
                     end else if (!addr[31]) begin
                         last_data <= din; wcount <= wcount + 1'b1;
                         if (addr[30:0] == 31'h0E) begin r0e <= din; r0e_n <= r0e_n + 1'b1; end
-                        if (addr[30:0] == 31'h0B) begin r0b <= din; r0b_set <= 1; end
+                        if (addr[30:0] == 31'h0B) r0b <= din;
                         if (addr[30:0] == 31'h43002 && din[0]) begin mb_full <= 0; mb_acks <= mb_acks + 1'b1; end
                         wd <= {addr, din}; wwe <= 1;
                     end else begin
@@ -181,22 +168,6 @@ module mcu_bus(
         if (wwe && !wptr[6]) begin wmem[wptr[5:0]] <= wd; wptr <= wptr + 1'b1; end
 
         if (mb_go) mb_full <= 1;
-        // ---- verrou des préamplis : fin d'une sélection SEL1 avec 0x0B = 1
-        if (sel1_beg) p72 <= 0;
-        else if (sel1 && rise && p72 != 7'h7F) begin p72 <= p72 + 1'b1; psh <= {psh[70:0], m}; end
-        // fin de sélection valide : ré-émission des 72 bits, puis verrou
-        if (s1[2:1] == 2'b01 && r0b_set && r0b[2:0] == 3'd1 && p72 == 7'd72 && !rp_act) begin
-            rp_act <= 1; rq <= psh; rn <= 0; rph <= 0;
-        end else if (rp_act) begin
-            rph <= rph + 1'b1;
-            if (rph == 4'd0) rp_sdo <= rq[71];                 // donnée posée, horloge basse
-            if (rph == 4'd8) rp_sclk <= 1;                     // front montant au milieu
-            if (rph == 4'd15) begin
-                rp_sclk <= 0; rq <= {rq[70:0], 1'b0}; rn <= rn + 1'b1;
-                if (rn == 7'd71) begin rp_act <= 0; rp_sdo <= 0; slat <= 1; lw <= 0; nlat <= nlat + 1'b1; end
-            end
-        end
-        if (slat) begin lw <= lw + 1'b1; if (lw == 3'd3) slat <= 0; end
         // ---- bus SPI périphériques (écoute seule)
         if (!sel1) begin sn <= 0; sfirst <= 1; end
         else if (rise) begin

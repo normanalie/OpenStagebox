@@ -1,5 +1,6 @@
-# SD8 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
-# The bitstream itself needs ISE 14.7: `make firmware DEVICE=sd8` at the repository root.
+# S16 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
+# The bitstream itself needs ISE 14.7: `make firmware DEVICE=s16` at the repository root.
+# The processor program and its host tests are those of the SD8 target, copied unchanged.
 B := build
 plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
 REPO := ../../..
@@ -14,12 +15,13 @@ help:
 	@echo "make test-tunnel     SD8 0x53 tunnel against the simulated SD8 of the LV1 driver harness"
 	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
 	@echo "make test-cpu        processor self-test: host signature = simulated signature"
-	@echo "make test-top        complete simulated system: gateware + firmware against a simulated controller"
-	@echo "make test-pont-flash read-only JTAG to flash bridge, against a flash model"
+	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
+	@echo "make test-adda       converter link: clocks from a PLL at 1024 or 512 x Fs, ADC and DAC data"
+	@echo "make test-mcu        register bus: version 0x80030002, mailbox, PLL routing with 0x0B = 2"
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
+test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -86,13 +88,6 @@ test-dna:
 	cd $(B)/dna && vvp -n tb.vvp | tee tb.log
 	@grep -q '^OK' $(B)/dna/tb.log
 
-test-pont-flash:
-	@mkdir -p $(B)/pont_flash
-	iverilog -g2005 -DSIM -o $(B)/pont_flash/tb.vvp sim/tb_pont_flash.v rtl/pont_flash/pont_flash.v
-	$(PYTHON) tests/sim/test_pont_flash.py prepare $(B)/pont_flash
-	cd $(B)/pont_flash && vvp -n tb.vvp > /dev/null
-	$(PYTHON) tests/sim/test_pont_flash.py check $(B)/pont_flash
-
 test-cpu:
 	@mkdir -p $(B)/cputest
 	$(MAKE) -s -C fw B=../$(B)/cputest SRC=../tests/cpu/cputest.c
@@ -130,7 +125,7 @@ test-mode:
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna bascule
+TOP_SCENARIOS ?= sd8 sd8-512 iox erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
 	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"

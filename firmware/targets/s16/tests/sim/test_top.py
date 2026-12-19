@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Essai du système complet en simulation : la gateware entière (rtl/top.v) exécute le vrai
+"""Essai du système complet du S16 en simulation : la gateware entière (rtl/top.v) exécute le vrai
 firmware et dialogue en RMII avec un contrôleur simulé (sim/tb_top.v) ; un MCU simulé écrit le
-registre 0x0E (sélecteur de sorties) et le Device DNA est simulé.
+registre 0x0E (sélecteur de sorties), programme la PLL et parle aux cartes filles ; le Device DNA
+est simulé.
 
     test_top.py defines <scénario>                      définitions iverilog du scénario
     test_top.py prepare <dossier> <scénario>            écrit rx.hex
@@ -14,12 +15,17 @@ Scénarios (docs/developer/firmware-architecture.md) :
   erreur    sélecteur sur A9-16 : rien sur le réseau, message sur la console
   muet      le MCU n'écrit jamais 0x0E : erreur au bout du délai
   sans-dna  Device DNA illisible : erreur, jamais d'émission
+  sd8-512   comme sd8, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
   bascule   SD8 maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
             audio de la première continuent sans trou jusqu'à la date de bascule rendue par
             activate_config, le premier paquet de la seconde porte exactement cette date
 
 Les réponses émises sur le fil doivent être celles du même firmware compilé pour l'hôte
 (tests/host/sgtest.c, même identité, même adresse), lui-même comparé à la référence par test_sg.py.
+Dans chaque scénario, propre au S16 (s16.txt et fin de la chaîne JTAG) : version 0x80030002 lue
+par le MCU, PLL programmée seulement avec 0x0B = 2, recopie de P11 sur C6 et L2 et journal de P11,
+retours A7 et L1 vers T12, resets des cartes suivant le bit 28 de 0x0E, 48 trames TDM par
+milliseconde quel que soit le rapport de la PLL, MCLK = BCLK et horloges ADC = DAC.
 Le firmware est compilé avec des délais réduits (choix figé après 2 ms stables, MCU muet après
 6 ms) : voir le Makefile.
 """
@@ -39,6 +45,7 @@ TAG = b'\x81\x00\xe0\x00'
 
 SCENARIOS = {
     'sd8': ('-DSEL_POS=0', 'SD8', 0x38),
+    'sd8-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'SD8', 0x38),
     'iox': ('-DSEL_POS=2 -DSEL_LATE=0', 'IOX', 0x49),
     'erreur': ('-DSEL_POS=1 -DTAIL_NS=3000000', None, None),
     'muet': ('-DSEL_POS=-1 -DBOOT_NS=8000000 -DTAIL_NS=3000000', None, None),
@@ -221,6 +228,44 @@ def prepare(d, sc):
         fh.write('00 00\n')
 
 
+MCU_INIT = '*0R:W018B#*1R:W018B#'        # trames émises par le MCU simulé sur P11
+P11_LOG = 1024 + 12288                   # bit du journal de P11 dans la chaîne USER1
+
+
+def check_s16(d, sc, v):
+    """Contrôles propres au S16 : s16.txt écrit par le banc, journal de P11 relu par JTAG."""
+    r = {}
+    for line in open(os.path.join(d, 's16.txt')):
+        k, *vals = line.split()
+        r[k] = vals
+    mcu = '-DSEL_POS=-1' not in SCENARIOS[sc][0]
+    mul = 512 if 'PLL_MUL=512' in SCENARIOS[sc][0] else 1024
+    p11 = bytes((v >> (P11_LOG + 8 * i)) & 0xFF for i in range(256)).split(b'\0')[0].decode('latin-1')
+    want = [('div4 suit le rapport de la PLL (%d x Fs)' % mul, r['div4'] == ['1' if mul == 1024 else '0']),
+            ('96 trames TDM en 2 ms (48 kHz)', 95 <= int(r['fs'][0]) <= 97),
+            ('MCLK = BCLK, horloges ADC = DAC', r['clocks'] == ['0']),
+            ('resets des deux cartes identiques', r['reset'][2] == '0'),
+            ('A7 & L1 vers T12', r['rx'] == ['0']),
+            ('P11 recopiée sur C6 et L2', r['tx'][0] == '0')]
+    if mcu:
+        want += [('version lue par le MCU : 80030002', r['version'] == ['80030002']),
+                 ('PLL : octets de 0x0B = 2 seulement, rien hors sélection',
+                  r['pll'] == ['48', '9e86003126e9', '0']),
+                 ('resets : tenus avant le bit 28, relâchés après', r['reset'][:2] == ['0', '1']),
+                 ('trames du MCU sur P11 (%d débuts d\'octet)' % int(r['tx'][1]), int(r['tx'][1]) >= len(MCU_INIT)),
+                 ('journal de P11 relu par JTAG', p11 == MCU_INIT)]
+    else:
+        want += [('MCU muet : PLL jamais sélectionnée', r['pll'][0] == '0' and r['pll'][2] == '0'),
+                 ('MCU muet : resets tenus', r['reset'][:2] == ['0', '0']),
+                 ('MCU muet : journal de P11 vide', p11 == '')]
+    errors = []
+    for name, ok in want:
+        print('  S16, %-60s %s' % (name, 'conforme' if ok else 'FAUX'))
+        if not ok:
+            errors.append('S16 : ' + name + (' (P11 : %r)' % p11 if 'P11' in name else ''))
+    return errors
+
+
 def check(d, sc, bench):
     errors = []
     _, ident, mb = SCENARIOS[sc]
@@ -272,7 +317,9 @@ def check(d, sc, bench):
         if got:
             errors.append('%d trames émises hors réseau' % len(got))
 
-    s = sd8_read.parse(sd8_read.from_bits(os.path.join(d, 'jtag.txt')))
+    v = sd8_read.from_bits(os.path.join(d, 'jtag.txt'))
+    s = sd8_read.parse(v)
+    errors += check_s16(d, sc, v)
     r0f = int(open(os.path.join(d, 'r0f.txt')).read(), 16)
     if s is None:
         errors.append('signature JTAG fausse')
@@ -282,8 +329,10 @@ def check(d, sc, bench):
         mode = s['dbg'][1] >> 14 & 7
         common = [('processeur', s['resetn'] == 1 and s['trap'] == 0),
                   ('liens', s['link'] == (1, 1)),
-                  # porte de mesure de 10 ms dans le banc : 480 fronts pour 48 kHz
-                  ('word clock et PLL (horloge locale même en erreur)', s['clkctl'] == 1 and s['trim'] == 0 and 479 <= s['pll_hz'] <= 481),
+                  # porte de mesure de 10 ms dans le banc : 480 fronts de (PLL / 512) pour 48 kHz
+                  # à 512 x Fs, 960 à 1024 x Fs
+                  ('word clock et PLL (horloge locale même en erreur)', s['clkctl'] == 1 and s['trim'] == 0 and
+                   abs(s['pll_hz'] - (480 if 'PLL_MUL=512' in SCENARIOS[sc][0] else 960)) <= 1 + (s['pll_hz'] > 600)),
                   ('état du firmware', s['dbg'][0] >> 16 == 0x5347)]
         if sc == 'bascule':
             want = [('console : bascules', con.count('en cours') >= 2)]
