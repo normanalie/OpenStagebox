@@ -83,7 +83,7 @@ module audio (
     //  2 E : [6:0] retard de lecture
     //  3 E : jeton attendu en réception
     //  4 à 7 E : flux reçu i : bit 31 valide, [30:24] numéro de flux, [23:0] fin de l'adresse source
-    //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies
+    //  8 à 11 E : flux émis 0 à 3 : bit 4 actif, [3:0] nombre de voies (0 : en-tête seul, 60 octets)
     // 12 E : carte de réception {flux[1:0], position[3:0], valide, sortie[2:0]}
     // 13 E : octet d'en-tête d'émission {flux[1:0], rang[5:0], octet[7:0]}
     // 14, 15, 16, 17 E : voies des flux émis 0, 1, 2, 3 : 8 x 4 bits (entrée, ou 8 à 15 pour du silence)
@@ -399,7 +399,10 @@ module audio (
     wire ten = tct[4] && due;
     // L'octet émis est préparé d'avance : pendant les 8 cycles d'un octet, l'octet d'indice `ni`
     // (le suivant) est lu dans l'en-tête ou le tampon d'émission puis rangé dans `bnext`.
-    wire [10:0] L = 11'd48 + (lg == 2'd0 ? {2'b0, nch, 5'b0} : lg == 2'd1 ? {1'b0, nch, 6'b0} : {nch, 7'b0});   // sans FCS
+    // Sans FCS. Un flux sans voie (flux d'horloge du maître vers le serveur) : en-tête seul, complété
+    // par des zéros à la longueur minimale d'Ethernet, 60 octets.
+    wire [10:0] L = nch == 4'd0 ? 11'd60 :
+                    11'd48 + (lg == 2'd0 ? {2'b0, nch, 5'b0} : lg == 2'd1 ? {1'b0, nch, 6'b0} : {nch, 7'b0});
     reg [13:0] kf = 0, kf16 = 0;                         // fin des données, fin du FCS (en dibits)
     reg [11:0] ni = 0, nsi = 0;                          // octet suivant, et son rang dans les échantillons
     wire [2:0] tch = lg == 2'd0 ? nsi[7:5] : lg == 2'd1 ? nsi[8:6] : nsi[9:7];       // voie du paquet
@@ -409,7 +412,7 @@ module audio (
     reg [31:0] tbq = 0; reg zq = 0; reg [7:0] hbq = 0, tsbq = 0; reg [11:0] ni1 = 0, nsi1 = 0;
     always @(posedge clk) begin
         tbq <= tb[{chn[2:0], ts0[5:0] + {1'b0, tpos}}];
-        zq <= chn[3];
+        zq <= chn[3] | (nch == 4'd0);
         hbq <= hdr[{tslot, ni[5:0]}];
         tsbq <= ts0 >> {ni[1:0], 3'b000};
         ni1 <= ni; nsi1 <= nsi;
