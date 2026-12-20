@@ -9,6 +9,9 @@
 // arrive un BCLK après la montée de FS (cfg[0] = 1, fiches techniques) ou en même temps (cfg[0] = 0).
 // Le FPGA change FS et la donnée du DAC sur le front descendant de BCLK ; il lit l'ADC à la fin
 // du créneau (juste avant le front descendant suivant), ou au milieu si cfg[1].
+// Mid-slot sampling (cfg[1]) is the start-up setting: on the tested SD8, sampling at the end of
+// the slot falls on the ADC data transition and misreads bits depending on the signal (pink-noise
+// coherence 0.70 instead of 0.99). The end-of-slot mode stays available for diagnosis.
 //
 // Échange avec le domaine 16 MHz : à chaque fin de trame les 8 échantillons de l'ADC sont
 // photographiés et signalés par une bascule ; le domaine 16 MHz signale de même chaque nouveau
@@ -25,7 +28,7 @@ module adda(
     input [191:0] dac, input dac_upd,                         // dac_upd : un cycle de c16
     output reg [15:0] frames = 0);                            // trames vues (domaine c16)
 
-    reg [7:0] cf1 = 8'h01, cf = 8'h01;
+    reg [7:0] cf1 = 8'h03, cf = 8'h03;
     always @(posedge aclk) begin cf1 <= cfg; cf <= cf1; end
 
     reg [7:0] n = 0;                     // créneau de bit en cours (0 = FS)
