@@ -385,7 +385,10 @@ module top #(
     always @(posedge upd) if (sel2) begin jhold <= jsr; jt <= ~jt; end
     reg [2:0] jts = 0;
     // seuls les registres 0 à 3 sont écrits, les autres restent à 0 (élagués)
-    reg [255:0] jr = {224'h0, 32'h00000001};
+    // Registre 0 = 3 : ADC lu au milieu du créneau (bit 1). La lecture en fin de créneau (ancien
+    // défaut, 1) donnait des bits faux selon le signal sur le CS5368 du SD8 (mesuré le 2026-12-20 :
+    // cohérence 0,70 au bruit rose contre 0,99 au milieu) ; même convertisseur sur le S16.
+    reg [255:0] jr = {224'h0, 32'h00000003};
     integer jk;
     always @(posedge clk16) begin
         jts <= {jts[1:0], jt};
