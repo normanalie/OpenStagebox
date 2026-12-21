@@ -57,7 +57,7 @@ module tb_adda;
     integer dbit = 300; reg [255:0] dsh = 0; reg [191:0] drx = 0;
     always @(posedge dbclk) begin
         if (dfs_d) begin
-            if (dbit == 255) for (k = 0; k < 8; k = k + 1) drx[24*k +: 24] = dsh[255 - 32*k -: 24];
+            if (dbit == 255) for (k = 0; k < 8; k = k + 1) drx[24*(7 - k) +: 24] = dsh[255 - 32*k -: 24];   // créneau k = voie 7 - k
             dbit = 0;
         end else if (dbit < 255) begin dsh[255 - dbit] = dout_d; dbit = dbit + 1; end
     end

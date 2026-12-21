@@ -324,7 +324,7 @@ module top #(
     wire [191:0] dac_v = j0[12] ? adc_v[191:0] : j0[13] ? {8{sqv}} : aud_dac;
     // Entrées dans l'ordre du S16, remises en ordre par adda.v : ligne B6 (IN 1 dans le créneau 7,
     // IN 8 dans le créneau 0, relevé sur un S16) puis ligne A6 (IN 9 à 16, même disposition).
-    // Sorties : créneau k = sortie k + 1, ordre non vérifié.
+    // Sorties : même disposition, OUT 1 dans le créneau 7 (relevé sur un S16, adda.v).
     wire div4;
     adda ad (.aclk(pll_clk), .cfg(j0[7:0]), .wclk(wclk),
              .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .din({adc_d0, adc_d1}),

@@ -44,7 +44,7 @@ real S16), **Inferred**, **Unknown**.
 | Converter clocks | C4, A5, C5 (ADC); K3, K1, L3 (DAC) | MCLK = BCLK = 256 x Fs, one BCLK-wide FS per 256 BCLK; each set from its own IOB flip-flops |
 | PLL ratio | | measured continuously against the word clock: BCLK = R9 / 4 at 1024 x Fs, R9 / 2 at 512 x Fs (JTAG register 0 bits 6:5 can force it) |
 | ADC data | B6, A6 (inputs, pull-down) | 16 inputs: B6 = IN 1-8, A6 = IN 9-16, slots put back in input order (input k of a line = slot 7 - k) |
-| DAC data | M3 | 8 outputs, slot k = output k + 1 (**order not verified** on an S16) |
+| DAC data | M3 | 8 outputs, OUT 1 in slot 7 and OUT 8 in slot 0, like the inputs (seen on an S16) |
 | Serial line to the boards | P11 in; C6, L2 out | combinational copy, logged (256 bytes) and readable over JTAG |
 | Board returns | A7, L1 in, pull-up; T12 out | `A7 AND L1` sent back to the controller, which does not listen to it |
 | Front-panel meter | A4, B4, A3 out | one byte to the 74HC595 every 1 ms, computed by the processor; see [Front-panel meter](#front-panel-meter) |
@@ -189,7 +189,7 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 
 | Test | What it checks (**Simulated**) |
 |---|---|
-| `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data, mid-slot reading, forced ratio |
+| `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data in output order (output k = slot 7 - k), mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
 | `test-fmeter` | front-panel meter: input chosen from `0x0E` (`0xFA000000` = IN 1, `0xFA3C0000` = IN 16, AES50 = off), thresholds at and below each limit, hold and fall-back against an independent model, peak sharing with the host; 74HC595 model: byte received bit for bit, 1 ms period, 1 MHz clock, 8 clock edges per latch, no latch edge while shifting, polarity, bit order, forced pattern |
 | `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `stg-512`); STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs; in `bascule`, a configuration switch from 8 + 2 to 18 + 2 channels, packets without a gap |

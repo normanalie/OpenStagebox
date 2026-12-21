@@ -87,9 +87,11 @@ module adda #(parameter DIV4 = 1)(       // choix au départ, avant la première
     (* IOB = "TRUE" *) reg d_fs = 0;
     (* IOB = "TRUE" *) reg dout = 0;
 
-    // 8 voies de 24 bits rangées en créneaux de 32 bits, voie 0 en tête.
-    wire [255:0] dpk = {dbuf[23:0], 8'h0, dbuf[47:24], 8'h0, dbuf[71:48], 8'h0, dbuf[95:72], 8'h0,
-                        dbuf[119:96], 8'h0, dbuf[143:120], 8'h0, dbuf[167:144], 8'h0, dbuf[191:168], 8'h0};
+    // 8 voies de 24 bits rangées en créneaux de 32 bits, voie 7 en tête : comme pour les entrées,
+    // la sortie k + 1 du S16 est dans le créneau 7 - k (relevé sur un S16 le 2026-12-21 : la voie 1
+    // du réseau, placée dans le créneau 1, sortait sur OUT 7).
+    wire [255:0] dpk = {dbuf[191:168], 8'h0, dbuf[167:144], 8'h0, dbuf[143:120], 8'h0, dbuf[119:96], 8'h0,
+                        dbuf[95:72], 8'h0, dbuf[71:48], 8'h0, dbuf[47:24], 8'h0, dbuf[23:0], 8'h0};
     // Un bit d'ADC est rangé une fois par créneau : en fin de créneau (lu au front descendant de
     // BCLK, rangé au front utile suivant, créneau n - 1), ou au milieu (rangé au front
     // descendant, créneau n). La trame est complète quand le bit de rang 255 est rangé.
