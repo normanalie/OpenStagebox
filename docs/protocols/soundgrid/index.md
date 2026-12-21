@@ -257,13 +257,19 @@ inputs and outputs: on the commercial device it describes, both are 4, which mad
 | 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
 | 28, 30 | maximum streams and maximum bytes per `set_config` | 64, 1200, copied, not checked |
 | 34 | number of rate entries | 2 |
-| 36 | rate entries, 16 bytes each: kind, rate, first input, inputs, first output, outputs | 8 x 8 (SD8), 12 x 10 (IOX) |
+| 36 | rate entries, 16 bytes each: kind, rate, first output, **outputs**, first input, **inputs** (see below) | 8 x 8 (SD8), 12 x 10 (IOX) |
 
 Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
 commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs.
 With a test image announcing 1 and 1, LV1 never sent the SD8 a configuration with more streams: the extra link was not
 created, did not appear in the routing view, and no message was shown (**Verified**, LV1 16.5, one server). The first
 link made keeps the stream. LV1 has a message that names the endpoint and the bundle limit; it did not appear.
+
+In each rate entry LV1 reads the **outputs at +10 and the inputs at +14** (**Verified**, LV1 16.5, on a 16-input device
+announcing 18 inputs and 12 outputs). With the opposite order, which the reference model and the SD8 target use,
+LV1 routed only 12 inputs, never asked for the others and showed no message. Swapping the two fields made all 16
+inputs routable. The SD8 identity announces 8 and 8 and is not affected; the IOX identity (12 inputs, 10 outputs)
+is limited to 10 inputs until the SD8 target is fixed.
 
 The block size range is not enforced by LV1 (**Verified**, LV1 16.5, one server). LV1 sets the samples per packet of
 the streams to and from the server from its Server Network Buffer: 8 for 40 and 56, 16 for 80 and 112, 32 for 160

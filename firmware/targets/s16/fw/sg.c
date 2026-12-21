@@ -386,7 +386,9 @@ static uint8_t *body_caps(const sg_t *s, uint8_t *b)
     b += sizeof CAPS;
     for (unsigned i = 0; i < SG_RATES; i++, b += 16) {
         put32(b, 1); put32(b + 4, RATES[i]);
-        put16(b + 8, 0); put16(b + 10, in); put16(b + 12, 0); put16(b + 14, outs);
+        /* LV1 lit les entrées à +14 et les sorties à +10 (vérifié sur S16 le 2026-12-21 : avec
+         * 18 entrées à +10 et 12 sorties à +14, il ne routait que 12 entrées). */
+        put16(b + 8, 0); put16(b + 10, outs); put16(b + 12, 0); put16(b + 14, in);
     }
     return b;
 }

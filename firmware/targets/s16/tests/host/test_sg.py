@@ -273,6 +273,12 @@ SIZES, MAX_CH, MAX_CH_HI, MAX_RX_CH, MTU, REFUSED = (8, 16, 32), 18, 8, 16, 1500
 def limited_caps(inputs, outputs):
     b = bytearray(fake_d.build_caps(inputs, outputs))
     struct.pack_into('<2H', b, 8, MAX_TX, MAX_RX)
+    # Entrées de fréquence : LV1 lit les sorties à +10 et les entrées à +14 (vérifié sur un S16 le
+    # 2026-12-21) ; le modèle de référence les range dans l'autre ordre.
+    n, = struct.unpack_from('<H', b, 34)
+    for i in range(n):
+        struct.pack_into('<H', b, 36 + 16 * i + 10, outputs)
+        struct.pack_into('<H', b, 36 + 16 * i + 14, inputs)
     return bytes(b)
 
 
@@ -758,7 +764,7 @@ def check_stg(bench, mac):
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
     ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and \
-        all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i)[2:] == (0, 18, 0, 12) for i in range(struct.unpack_from('<H', c, 34)[0]))
+        all(struct.unpack_from("<IIHHHH", c, 36 + 16 * i)[2:] == (0, 12, 0, 18) for i in range(struct.unpack_from('<H', c, 34)[0]))
     ok3 = body[2] == struct.pack('<IIHHI', 0, 0x34, 4, 1, 1) and body[3] == struct.pack('<IIHH', 0, 0x34, 16, 6) + fallback \
         and body[4] == struct.pack('<IIHH', 0, 0x34, 4, 7) + b'\0\0\0\1'
     ok4 = body[5][:12] == struct.pack('<IIHH', 0, 0x34, 512, 4) and len(body[5]) == 12 + 512
