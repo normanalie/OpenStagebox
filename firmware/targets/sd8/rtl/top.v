@@ -360,7 +360,8 @@ module top #(
 
     // Chaîne USER2 (écriture) : 35 bits {adresse[2:0], valeur[31:0]}, bit de poids faible en
     // premier ; la valeur est recopiée dans le registre jregs[adresse] à la mise à jour.
-    // Registre 0 : réglages des convertisseurs (1 au départ : MSB un BCLK après FS) ; 1 et 2 :
+    // Registre 0 : réglages des convertisseurs (3 au départ : MSB un BCLK après FS, ADC lu au
+    // milieu du créneau) ; 1 et 2 :
     // lus par le firmware (commande de préampli, signal de test vers le réseau) ; voir
     // tools/diagnostics/sd8_poke.py.
     reg [34:0] jhold = 0;
@@ -372,7 +373,7 @@ module top #(
     always @(posedge upd) if (sel2) begin jhold <= jsr; jt <= ~jt; end
     reg [2:0] jts = 0;
     // seuls les registres 0 à 3 sont écrits, les autres restent à 0 (élagués)
-    reg [255:0] jr = {224'h0, 32'h00000001};
+    reg [255:0] jr = {224'h0, 32'h00000003};
     integer jk;
     always @(posedge clk16) begin
         jts <= {jts[1:0], jt};

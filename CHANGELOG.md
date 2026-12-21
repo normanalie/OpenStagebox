@@ -2,6 +2,12 @@
 
 Versions of the three components are independent. Dates are build dates.
 
+## Unreleased
+
+- SD8 firmware: the ADC is now sampled in the middle of each bit. Sampling at the end of the bit misread some bits on
+  the tested SD8 and distorted every input (coherence 0.70 instead of 0.99 with pink noise). No released image has
+  this change yet: firmware 1.1.1 and earlier keep the fault.
+
 ## 2026-12-18: first public structure
 
 - Licence: PolyForm Noncommercial 1.0.0 for the whole project. WavesProtocol keeps its MIT licence.
