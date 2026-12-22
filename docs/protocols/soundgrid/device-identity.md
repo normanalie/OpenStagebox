@@ -92,7 +92,7 @@ IOX inputs 9 to 12 are silent.
 
 ## S16 target: STG-1608 identity
 
-An S16 identity handled by an OpenStagebox driver is [proposed](s16-tunnel.md), not implemented.
+The S16 identity handled by an OpenStagebox driver is described in [S16 tunnel](s16-tunnel.md). **Simulated** only.
 
 The S16 target ([`firmware/targets/s16`](../../../firmware/targets/s16/README.md)) has no SD8 identity. It presents
 itself as a SoundStudio STG-1608, whose LV1 module ships with LV1, or as the IOX. Nothing in this section was

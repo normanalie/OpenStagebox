@@ -3,8 +3,8 @@
  * devices/sd8/driver.c, which explains the ABI, the threads and the call order of LV1.
  *
  * It claims the pair (vendor 11 = Music Tribe, device 217) and talks to the S16 through its own
- * tunnel (property 0x53). This identity and this tunnel are a PROPOSAL: no S16 firmware announces
- * them yet. See docs/protocols/soundgrid/s16-tunnel.md.
+ * tunnel (property 0x53). Simulated only: never tried with a real
+ * S16. See docs/protocols/soundgrid/s16-tunnel.md.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

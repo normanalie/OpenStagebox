@@ -1,10 +1,9 @@
-# S16 tunnel: property `0x53` (proposal)
+# S16 tunnel: property `0x53`
 
 > [!IMPORTANT]
-> **Proposal, not implemented in any firmware.** The S16 target announces itself as a SoundStudio STG-1608 or as an IOX
-> ([device identity](device-identity.md#s16-target-stg-1608-identity)). LV1 therefore never gives an S16 to the
-> "S16 Control" module. This page is what the module and its simulated S16 use today, so that the firmware can be
-> written against it.
+> **Simulated only.** The firmware of the S16 target implements this identity and this tunnel since commit 63847fb, and
+> the "S16 Control" module uses them, each tested against its own model. They were never run together, that firmware was
+> never loaded on an S16, and LV1 has never loaded the module.
 
 The S16 module uses the [SD8 tunnel](sd8-tunnel.md): same property, same transport, same sub-commands, same attachment
 sequence, except that without a preset the driver sends nothing before it has read `0x11`. This page lists only what differs. Driver side:
@@ -17,7 +16,7 @@ LV1 picks the module from the (vendor, device) pair alone: neither the MAC addre
 the STG-1608 (14, 2), LV1 uses the STG module. If two modules claim the same pair, LV1 keeps the one with the higher
 version, for **every** device with that pair: claiming (14, 2) would also take over real STG-1608 units.
 
-| Field | Proposed value |
+| Field | Value |
 |---|---|
 | Vendor / device | 11 / **217** (SD8: 11 / 216). Not allocated by Waves or Music Tribe |
 | Inputs, outputs | 16, 8 |
@@ -41,23 +40,13 @@ Gain in dB = -2.5 + 2.5 x step, steps 0 to 19, as on the SD8.
 
 > `0x13` really switches phantom power on the connectors. Unplug equipment that does not tolerate 48 V before any test.
 
-## What the firmware would need
-
-The processor program of the S16 target uses 20,302 of 20,480 bytes. Trial builds of this identity and tunnel, compiled
-only, never run (2026-12-22):
-
-| Identities in the image | Size | Fits |
-|---|---|---|
-| S16 alone | 20,102 bytes | yes |
-| S16 and IOX | 20,610 bytes | no, 130 bytes too many |
-| S16 and STG-1608 | 20,678 bytes | no, 198 bytes too many |
-| all three | 20,910 bytes | no, 430 bytes too many |
-
 ## Status
 
 | Item | Status |
 |---|---|
 | Module against its simulated S16 | **Software**, on Windows |
-| Firmware side | does not exist |
+| Firmware side, host tests of the S16 target (commit 63847fb) | **Simulated** |
+| Module and firmware compared by reading their sources | they agree on every field of this page |
+| Module with the firmware, on an S16 | **never tried** |
 | Module loaded by LV1 | **never** |
 | Pair (11, 217) accepted by LV1 | **Inferred** from (11, 216), which LV1 accepted |

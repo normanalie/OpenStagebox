@@ -4,8 +4,8 @@ Versions of the three components are independent. Dates are build dates.
 
 ## Unreleased
 
-- LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Never loaded by LV1, and no
-  S16 firmware can use it yet.
+- LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Never loaded by LV1 nor
+  tried with a real S16.
 
 ## 2026-12-18: first public structure
 

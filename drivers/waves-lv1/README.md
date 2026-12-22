@@ -48,9 +48,9 @@ coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture
 |---|---|
 | Module against a simulated S16, touch logic, drawing of the panel | **Software**, Windows, 2026-12-22 |
 | Module loaded by LV1 | **never** |
-| Firmware with the identity (11, 217) and the tunnel this module needs | **does not exist**: [proposal](../../docs/protocols/soundgrid/s16-tunnel.md) |
+| Firmware with the identity (11, 217) and the tunnel this module needs | **Simulated** (S16 target, commit 63847fb), never loaded on an S16: [tunnel](../../docs/protocols/soundgrid/s16-tunnel.md) |
 
-Until such a firmware exists, installing this module has no effect on an S16. The Manager does not know it.
+The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager does not know it.
 
 More: [integration](../../docs/integrations/waves-lv1/index.md) ·
 [development](../../docs/integrations/waves-lv1/driver-development.md) ·
