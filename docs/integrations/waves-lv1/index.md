@@ -1,13 +1,16 @@
 # Waves eMotion LV1 integration
 
 LV1 controls SoundGrid devices through I/O modules: one folder per device family, each with a Windows DLL that LV1
-loads at start-up. OpenStagebox adds **one** such module, "SD8 Control", for the SD8.
+loads at start-up. OpenStagebox adds **one** such module, "SD8 Control", for the SD8. A second one, "S16 Control", is
+written but was never loaded by LV1, and no S16 firmware can use it yet: see
+[its status](../../../drivers/waves-lv1/README.md#s16-control). This page describes the SD8 module.
 
 | Page | Content |
 |---|---|
 | [Driver development](driver-development.md) | build, tests, artwork |
 | [Bundle format](bundle-format.md) | files of `SD8 Control.bundle` |
 | [SD8 tunnel](../../protocols/soundgrid/sd8-tunnel.md) | protocol between the module and the firmware |
+| [S16 tunnel](../../protocols/soundgrid/s16-tunnel.md) | proposed protocol of the S16 module |
 | [Installation](../../user/installation.md) | user guide |
 
 ## What is added, and what is not touched

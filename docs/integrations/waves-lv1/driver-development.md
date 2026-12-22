@@ -93,6 +93,16 @@ Keep the call order of `host_harness.c`. LV1 reads the tunnel version **before**
 earlier version of the module waited for "online", passed its tests because the harness used another order, and was
 rejected by LV1 as incompatible.
 
+### S16
+
+`make -C drivers/waves-lv1 s16` builds the S16 module and its own `host_harness.exe` and `render_panel.exe` in
+`build/s16/`; run them the same way, with `S16 Control`. The two devices share the bundle generator, the installer source
+and the picture converter. The module and the panel are copies, as
+[adding a stagebox](../../developer/adding-a-stagebox.md#sharing-code) asks while only one of them works on hardware.
+
+One deliberate difference in `driver.c`: a setting that arrives while another one is being sent is kept. The SD8 module
+replaces it with the reply of the stagebox, which is older, and the setting is lost. `tests/s16/host_harness.c` checks it.
+
 ## Try it in LV1
 
 Use a test system, never a show computer.

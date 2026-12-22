@@ -27,6 +27,7 @@ nav:
       - Protocol: protocols/soundgrid/index.md
       - Device identity: protocols/soundgrid/device-identity.md
       - SD8 tunnel: protocols/soundgrid/sd8-tunnel.md
+      - S16 tunnel: protocols/soundgrid/s16-tunnel.md
   - Waves LV1:
       - Integration: integrations/waves-lv1/index.md
       - Driver development: integrations/waves-lv1/driver-development.md

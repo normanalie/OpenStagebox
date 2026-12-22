@@ -53,6 +53,9 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 ## LV1 driver
 
+The S16 module is not in this table: it was never loaded by LV1
+([status](../../drivers/waves-lv1/README.md#s16-control)).
+
 | Item | Status | Detail |
 |---|---|---|
 | Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gave before 1.1.1.0. Version 1.1.1.0 changes only the module version (2 bytes of the DLL): loaded by LV1, installed by Manager build `7f0ddc34`, 2026-12-18 |
