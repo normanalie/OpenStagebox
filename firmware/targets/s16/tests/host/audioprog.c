@@ -1,6 +1,6 @@
 /* Imprime les écritures de registres audio produites par sg_audio_program pour le corps de
  * set_config lu sur l'entrée standard (argument 1 : fréquence ; 2 : rôle 0 maître, 1 esclave
- * verrouillé, 2 maître après avoir été esclave ; 3 : STG pour l'identité STG-1608, IOX sinon). */
+ * verrouillé, 2 maître après avoir été esclave ; 3 : STG pour l'identité STG-1608, S16 sinon). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +19,7 @@ void sg_audio_reg(unsigned n, uint32_t v) { printf("%u %08x\n", n, v); }
 int main(int argc, char **argv)
 {
     static sg_t s;
-    s.id = argc > 3 && !strcmp(argv[3], "STG") ? &sg_id_stg : &sg_id_iox;   /* sorties des DAC (argument 3) */
+    s.id = argc > 3 && !strcmp(argv[3], "STG") ? &sg_id_stg : &sg_id_s16;   /* sorties des DAC (argument 3) */
     s.cfg_len = (uint16_t)fread(s.cfg, 1, sizeof s.cfg, stdin);
     s.token = s.running = s.cfg[4] | s.cfg[5] << 8 | s.cfg[6] << 16 | (uint32_t)s.cfg[7] << 24;
     s.rate = argc > 1 ? (uint32_t)atoi(argv[1]) : 48000;

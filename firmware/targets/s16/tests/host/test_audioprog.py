@@ -26,7 +26,7 @@ def body(txs, rxs):
     return head + b''.join(txs) + b''.join(rxs)
 
 
-def run(exe, b, rate=48000, slave=0, ident='IOX'):
+def run(exe, b, rate=48000, slave=0, ident='S16'):
     out = subprocess.run([exe, str(rate), str(slave), ident], input=b, capture_output=True, check=True).stdout.decode().split('\n')
     regs = [(int(a), int(v, 16)) for a, v in (l.split() for l in out if l and not l.startswith('R'))]
     r = [l for l in out if l.startswith('R')][0].split()
@@ -71,8 +71,8 @@ checks = [
     ('flux émis actifs avec leur nombre de voies',
      (last[8], last[9], last[10], last[11]) == (0x13, 0x11, 0x12, 0x18)),
     ('flux reçus : source (3 derniers octets) et numéro', last[4] == 0x800100AA and last[5] == 0x810C0B0A),
-    ('carte : flux 0 rang 0 -> DAC 0, flux 1 rangs 0, 1, 2 -> DAC 4, 5, 7 (sortie IOX 9 = casque 1 D) ;'
-     ' sortie IOX 6 ignorée', maps == {0x008, 0x10C, 0x11D, 0x12F}),
+    ('carte : flux 0 rang 0 -> DAC 0, flux 1 rangs 0, 1, 3 -> DAC 4, 5, 6 ;'
+     ' sortie 9, absente du S16, ignorée', maps == {0x008, 0x10C, 0x11D, 0x13E}),
     ('jeton, décalage nul en maître, retard 48, réception active',
      last[3] == TOKEN and last[1] == 0 and last[2] == 48 and last[0] == 1),
     ('registre 18 : 16 échantillons pour les 4 flux émis et les 2 reçus', last[18] == 0x555),

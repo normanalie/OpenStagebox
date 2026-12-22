@@ -4,7 +4,7 @@ CROSS ?= $(if $(shell command -v riscv32-unknown-elf-gcc 2>/dev/null),riscv32-un
 ifeq ($(CROSS),)
 $(error riscv32-unknown-elf-gcc not found: install a RISC-V toolchain or pass CROSS=<prefix>)
 endif
-# IDENTITY: empty (default) = STG-1608 and IOX, chosen at start-up by the output range that the
+# IDENTITY: empty (default) = S16 and STG-1608, chosen at start-up by the output range that the
 # controller writes in register 0x0E; D = test image.
 # RATES: sample rates announced to the network (2 = 44.1 and 48 kHz, the only ones with audio;
 # 4 = also 88.2 and 96 kHz). FWDEFS: extra definitions (simulation).

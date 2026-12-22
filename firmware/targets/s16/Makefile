@@ -1,6 +1,6 @@
 # S16 firmware target: tests, simulations and embedded firmware. `make help` lists the commands.
 # The bitstream itself needs ISE 14.7: `make firmware DEVICE=s16` at the repository root.
-# The processor program and its host tests started as those of the SD8 target; identities: STG-1608 and IOX.
+# The processor program and its host tests started as those of the SD8 target; identities: S16 and STG-1608.
 B := build
 plus1 = $(if $(filter 0,$1),1,$(if $(filter 1,$1),2,3))
 REPO := ../../..
@@ -9,9 +9,9 @@ PYTHON ?= python3
 help:
 	@echo "make test             every test below (host and simulation)"
 	@echo "make test-mac        Ethernet MAC bench"
-	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, IOX, STG)"
+	@echo "make test-sg         SoundGrid control plane in C against the fake_d.py reference (D, S16, STG), S16 tunnel"
 	@echo "make test-audioswitch configuration switch of the audio block: nothing cut before the switch date"
-	@echo "make test-mode       output selector, address from the Device DNA, LED patterns"
+	@echo "make test-mode       front-panel mode, address from the Device DNA, LED patterns"
 	@echo "make test-cpu        processor self-test: host signature = simulated signature"
 	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
 	@echo "make test-adda       converter link: clocks from a PLL at 1024 or 512 x Fs, ADC and DAC data"
@@ -118,13 +118,15 @@ HOSTFW := fw/sg.c fw/servo.c fw/util.c
 test-sg:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/sgtest tests/host/sgtest.c $(HOSTFW) -lm
-	@for id in D IOX STG; do \
-	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest $$id $$s || exit 1; done; \
+	@for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest D $$s || exit 1; done
+	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_WITH_D=0 -o $(B)/host/sgtest_image tests/host/sgtest.c $(HOSTFW) -lm   # code of the image
+	@for id in S16 STG; do \
+	  for s in $(SEEDS); do $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_image $$id $$s || exit 1; done; \
 	done
 	cc -O1 -Wall -Wextra -Werror -Ifw -DSG_MAX_TX=1 -DSG_MAX_RX=1 -o $(B)/host/sgtest_1x1 tests/host/sgtest.c $(HOSTFW) -lm
 	@for s in $(SEEDS); do SG_MAX_TX=1 SG_MAX_RX=1 $(PYTHON) tests/host/test_sg.py $(B)/host/sgtest_1x1 STG $$s || exit 1; done
 
-# Operating mode from the output selector, address from the Device DNA, LED patterns.
+# Operating mode from the front-panel mode, address from the Device DNA, LED patterns.
 test-mode:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/fwtest tests/host/fwtest.c fw/mode.c fw/led.c fw/util.c
@@ -132,7 +134,7 @@ test-mode:
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/front_meter.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= stg stg-512 iox erreur muet sans-dna bascule
+TOP_SCENARIOS ?= s16 s16-512 stg erreur muet sans-dna bascule
 test-top:
 	@mkdir -p $(B)/top $(B)/host
 	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"

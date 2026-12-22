@@ -1,7 +1,7 @@
 # Device identity
 
 A SoundGrid controller picks the I/O module that handles a device from two numbers in the firmware reply: **vendor**
-and **device**. OpenStagebox contains two identities in one firmware image and selects one at power-on. The S16 target uses other identities: see [S16 target](#s16-target-stg-1608-identity).
+and **device**. OpenStagebox contains two identities in one firmware image and selects one at power-on. The S16 target uses other identities: see [S16 target](#s16-target).
 
 | | SD8 identity | IOX identity |
 |---|---|---|
@@ -90,17 +90,37 @@ version must never change: LV1 reports an incompatible device otherwise. **Verif
 Outputs: SD8 XLR 1 to 6 are IOX line outputs 1 to 6. XLR 7 and 8 are the left and right channels of IOX headphone 1.
 IOX inputs 9 to 12 are silent.
 
-## S16 target: STG-1608 identity
+## S16 target
 
-The S16 identity handled by an OpenStagebox driver is described in [S16 tunnel](s16-tunnel.md). **Simulated** only.
+The S16 target ([`firmware/targets/s16`](../../../firmware/targets/s16/README.md)) has two identities, chosen at
+start-up from the [front panel](../../../firmware/targets/s16/README.md#choosing-the-mode): OUT +8 and OUT +16 off for
+the S16 identity, OUT +16 for the STG-1608. OUT +8 and the SPLITTER modes are refused.
 
-The S16 target ([`firmware/targets/s16`](../../../firmware/targets/s16/README.md)) has no SD8 identity. It presents
-itself as a SoundStudio STG-1608, whose LV1 module ships with LV1, or as the IOX. Nothing in this section was
-tried with LV1 yet: it is **Inferred** from what the STG module expects, and **Simulated** in the host tests.
+### S16 identity
+
+| | S16 identity |
+|---|---|
+| Vendor / device | 11 / 217 |
+| Needs the OpenStagebox driver | yes ("S16 Control") |
+| Channels announced | 16 in, 8 out |
+| Gain | -2.5 to 45 dB in 2.5 dB steps |
+| Control path | property `0x53`, as on the [SD8](sd8-tunnel.md), with 16 channels: [S16 tunnel](s16-tunnel.md) |
+| Version announced | 1.1.1 |
+| Presence name | `S16 ` (with the trailing space) |
+| Third byte of the MAC address | `0x36` |
+
+**Simulated** only: no S16 has announced it, and LV1 has not met it. Device number 217 is chosen by this project, like
+216 for the SD8, and is **not allocated by Waves or Music Tribe**. Any other property gets an empty reply.
+
+### STG-1608 identity
+
+The module of this identity ships with LV1. LV1 accepted it on one S16, with sound on the 16 inputs, gain and 48 V
+(**Hardware**, with an earlier image that used it for the A1-8 range). What was not observed there is **Inferred** from
+what the module expects.
 
 | | STG-1608 identity |
 |---|---|
-| Output range written by the S16 controller in `0x0E` | **A1-8** (A17-24: IOX identity, A9-16: error) |
+| Front panel of the S16 | OUT +16 (output range A17-24 in `0x0E`) |
 | Vendor / device | 14 / 2 |
 | Shown by LV1 as | SoundStudio STG 1608 |
 | Channels announced | 18 in (16 microphone inputs, AES left and right), 12 out (8 line outputs, headphone left and right, AES left and right) |
