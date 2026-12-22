@@ -37,6 +37,7 @@
 #define T_FANTOME 0x13
 #define NIV_LG 512
 #define PAS_MAX 19
+#define TOUTES ((1 << SD8_NVOIES) - 1)
 
 typedef uint64_t u64;
 #define RANG(obj, r) (((void **)(obj))[r])
@@ -108,6 +109,8 @@ struct appareil {
     char nom[64], firmware[64];
     /* réglages voulus (LV1, préréglage, panneau) ; pas = (dB + 2,5) / 2,5 */
     int pas[SD8_NVOIES], fantome;
+    /* channels set since the last send, one bit each: newer than any reply of the SD8 */
+    int gain_touche, fantome_touche;
     int a_envoyer, a_notifier, a_identifier, ident_voulue, identifie, prereglage_recu;
     /* état relu */
     int etat_lu;
@@ -274,6 +277,7 @@ static u64 io_set_chunk(void *s, const char *y)
         l += n + (fin ? 1 : 0);
     }
     a->prereglage_recu = 1;
+    a->gain_touche = a->fantome_touche = TOUTES;
     a->a_envoyer = a->a_notifier = 1;
     ReleaseSRWLockExclusive(&verrou);
     ecrire("appareil %d : préréglage reçu", a->id);
@@ -410,6 +414,7 @@ static u64 io_usine(void *s)
     AcquireSRWLockExclusive(&verrou);
     for (int i = 0; i < SD8_NVOIES; i++) a->pas[i] = db_pas(0);
     a->fantome = 0;
+    a->gain_touche = a->fantome_touche = TOUTES;
     a->a_envoyer = a->a_notifier = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
@@ -510,6 +515,7 @@ static u64 g_regler(void *s, uint32_t v, double db)
     if (v >= SD8_NVOIES) return 0;
     AcquireSRWLockExclusive(&verrou);
     a->pas[v] = db_pas(db);
+    a->gain_touche |= 1 << v;
     a->a_envoyer = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
@@ -528,6 +534,7 @@ static u64 g_fantome(void *s, uint32_t v, uint32_t on)
     AcquireSRWLockExclusive(&verrou);
     if (on & 0xff) a->fantome |= 1 << v;
     else a->fantome &= ~(1 << v);
+    a->fantome_touche |= 1 << v;
     a->a_envoyer = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
@@ -623,13 +630,13 @@ typedef struct {
     uint32_t frequence, source, suivi;
 } instantane;
 
+/* A channel set during the exchange is newer than this reply: it keeps its value, and is sent next. */
 static void appliquer_etat(appareil *a, const uint8_t *rx)
 {
     AcquireSRWLockExclusive(&verrou);
-    if (!a->a_envoyer) {   /* a setting that arrived during the exchange is newer than this reply */
-        for (int i = 0; i < SD8_NVOIES; i++) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
-        a->fantome = rx[8];
-    }
+    for (int i = 0; i < SD8_NVOIES; i++)
+        if (!(a->gain_touche >> i & 1)) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
+    a->fantome = (a->fantome & a->fantome_touche) | (rx[8] & ~a->fantome_touche);
     a->etat_lu = 1;
     ReleaseSRWLockExclusive(&verrou);
 }
@@ -650,7 +657,7 @@ static void travailler(appareil *a, int panneau)
     premier = c.pret && !a->en_ligne_traite;
     if (premier) a->en_ligne_traite = 1;
     envoyer = c.pret && (a->a_envoyer || (premier && a->prereglage_recu));
-    if (envoyer) a->a_envoyer = 0;
+    if (envoyer) a->a_envoyer = a->gain_touche = a->fantome_touche = 0;
     notifier = a->a_notifier;
     a->a_notifier = 0;
     identifier = c.pret && a->a_identifier;
@@ -763,10 +770,15 @@ static void demander(int id, int voie, double db, int fantome, int ident)
     AcquireSRWLockExclusive(&verrou);
     if (id >= 0 && id < SD8_MAX_APPAREILS && apps[id].utilise) {
         appareil *a = &apps[id];
-        if (voie >= 0 && voie < SD8_NVOIES && fantome < 0) a->pas[voie] = db_pas(db), a->a_envoyer = a->a_notifier = 1;
+        if (voie >= 0 && voie < SD8_NVOIES && fantome < 0) {
+            a->pas[voie] = db_pas(db);
+            a->gain_touche |= 1 << voie;
+            a->a_envoyer = a->a_notifier = 1;
+        }
         if (voie >= 0 && voie < SD8_NVOIES && fantome >= 0) {
             if (fantome) a->fantome |= 1 << voie;
             else a->fantome &= ~(1 << voie);
+            a->fantome_touche |= 1 << voie;
             a->a_envoyer = a->a_notifier = 1;
         }
         if (ident >= 0) a->ident_voulue = ident, a->a_identifier = 1;

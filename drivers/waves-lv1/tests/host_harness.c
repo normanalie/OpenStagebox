@@ -22,6 +22,7 @@ static int echecs;
 
 static uint8_t sim_pas[8] = {1, 1, 1, 1, 1, 1, 1, 1}, sim_fantome;
 static void (*pendant_gain)(void);   /* called during a gain command (concurrent setting) */
+static void (*pendant_etat)(void);   /* called during a state read (setting at attachment) */
 static int n_tunnel[256];
 
 static void etat(uint8_t *rx, uint32_t nrx)
@@ -53,7 +54,7 @@ static u64 sim_tunnel(void *self, const uint8_t *mac, uint32_t proto, uint32_t s
         memcpy(rx, b, nrx < 32 ? nrx : 32);
         return 1;
     }
-    case 0x11: etat(rx, nrx); return 1;
+    case 0x11: etat(rx, nrx); if (pendant_etat) pendant_etat(); return 1;
     case 0x12:
         for (uint32_t i = 0; i + 1 < ntx; i += 2)
             if (tx[i] < 8) sim_pas[tx[i]] = tx[i + 1] > 19 ? 19 : tx[i + 1];
@@ -110,7 +111,7 @@ typedef u64 (*fsg)(void *, u64, double);
 static void *g_concurrent;
 static void regler_pendant(void)
 {
-    pendant_gain = NULL;
+    pendant_gain = pendant_etat = NULL;
     ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 6, 30.0);
     ((f2)APPEL(g_concurrent, 8))(g_concurrent, 7, 1);
 }
@@ -216,6 +217,33 @@ int main(int argc, char **argv)
     ((f0)APPEL(io, 11))(io);
     ((f0)APPEL(gain, 0))(gain);
     ((f0)APPEL(aff, 0))(aff);
+    ((f0)APPEL(io, 0))(io);
+
+    /* new attachment, no preset, SD8 already set: a setting made during the first state read is sent,
+     * and the other channels keep the values of the SD8 */
+    memset(sim_pas, 5, sizeof sim_pas);
+    sim_fantome = 0x0f;
+    io = (void *)((f2)APPEL(m, 3))(m, 11, 216);
+    gain = io ? (void *)((f1)APPEL(io, 34))(io, (u64)"WavesIOBoxGain") : NULL;
+    VERIF(gain != NULL, "second attachement");
+    if (!gain) return 1;
+    ((f1)APPEL(gain, 25))(gain, (u64)t_gain_hote);
+    ((f1)APPEL(io, 14))(io, (u64)mac);
+    ((f1)APPEL(io, 6))(io, (u64)t_commun);
+    g_concurrent = gain;
+    pendant_etat = regler_pendant;
+    ((f1)APPEL(io, 10))(io, (u64)fw);
+    Sleep(3000);
+    VERIF(sim_pas[6] == 13 && (sim_fantome & 0x80), "réglage pendant la première lecture envoyé (voie 7 : pas %u, 48 V %02x)",
+          sim_pas[6], sim_fantome);
+    int gardes = 0;
+    for (int i = 0; i < 8; i++) gardes += i != 6 && sim_pas[i] == 5 && ((fd1)APPEL(gain, 6))(gain, (u64)i) == 10.0;
+    VERIF(gardes == 7 && (sim_fantome & 0x7f) == 0x0f, "autres voies du SD8 inchangées (%d gains sur 7, 48 V %02x)",
+          gardes, sim_fantome);
+    VERIF(notif_gain[0] == 10.0 && notif_gain[6] == 30.0 && notif_fantome[0] == 1 && notif_fantome[7] == 1,
+          "LV1 informé de l'état réuni (voie 1 : %g dB, voie 7 : %g dB)", notif_gain[0], notif_gain[6]);
+    ((f0)APPEL(io, 11))(io);
+    ((f0)APPEL(gain, 0))(gain);
     ((f0)APPEL(io, 0))(io);
     printf("%s : %d échec(s)\n", echecs ? "ÉCHEC" : "RÉUSSI", echecs);
     return echecs ? 1 : 0;
