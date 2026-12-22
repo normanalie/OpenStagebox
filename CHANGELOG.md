@@ -4,8 +4,10 @@ Versions of the three components are independent. Dates are build dates.
 
 ## Unreleased
 
-- LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Never loaded by LV1 nor
-  tried with a real S16.
+- LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Version 1.0.0.0 was
+  loaded by LV1 with one S16 on 2026-12-22; 1.0.1.0 is not tried yet.
+- Both LV1 drivers: a preset without gains no longer sets every channel to 0 dB with 48 V off, no gain is given to LV1 before
+  the stagebox was read, and the log lists the gains read, received and sent.
 - LV1 driver 1.1.2.0 for the SD8: a gain or 48 V setting made while another one is being sent is no longer lost, and one
   made before or while the SD8 connects no longer resets the other channels (0 dB, 48 V off). Simulated SD8 only, never
   loaded by LV1. The Manager still installs 1.1.1.0.

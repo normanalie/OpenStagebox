@@ -161,6 +161,34 @@ static void essai_attachement(void *m, int cas)
     ((f0)APPEL(io, 0))(io);
 }
 
+/* The default preset of the bundle has no gain: received before the S16 is online, it must leave the S16 as it
+ * is. A module that has not read the S16 yet must not give gains to LV1, which could send them back. */
+static void essai_prereglage_sans_gain(void *m)
+{
+    static const uint8_t mac[6] = {2, 0x53, 0x36, 0, 0, 3}, fw[16] = {1, 1, 1, 1};
+    void *io = (void *)((f2)APPEL(m, 3))(m, 11, 217);
+    void *g = (void *)((f1)APPEL(io, 34))(io, (u64)"WavesIOBoxGain");
+    memset(sim_pas, 5, sizeof sim_pas);
+    sim_fantome = 0x000f;
+    static cbs y = {(void *)cbs_set, ""};
+    ((f1)APPEL(io, 13))(io, (u64)&y);
+    VERIF(strstr(y.t, "sample_rate") && !strstr(y.t, "    0: "), "aucun gain annoncé à LV1 avant la première lecture");
+    ((f1)APPEL(io, 12))(io, (u64)"common:\n  vendor_id: 11\n  device_id: 217\n  sample_rate: 48000\n");
+    ((f1)APPEL(io, 12))(io, (u64)y.t);
+    ((f1)APPEL(g, 25))(g, (u64)t_gain_hote);
+    ((f1)APPEL(io, 14))(io, (u64)mac);
+    ((f1)APPEL(io, 6))(io, (u64)t_commun);
+    ((f1)APPEL(io, 10))(io, (u64)fw);
+    Sleep(2500);
+    int gardes = 0;
+    for (int i = 0; i < 16; i++) gardes += sim_pas[i] == 5 && ((fd1)APPEL(g, 6))(g, (u64)i) == 10.0;
+    VERIF(gardes == 16 && sim_fantome == 0x000f, "préréglage sans gain : le S16 garde ses réglages (%d gains sur 16, 48 V %04x)", gardes, sim_fantome);
+    ((f1)APPEL(io, 13))(io, (u64)&y);
+    VERIF(strstr(y.t, "    0: 10.0\n") && strstr(y.t, "    0: 1\n"), "gains lus annoncés à LV1");
+    ((f0)APPEL(io, 11))(io);
+    ((f0)APPEL(io, 0))(io);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "usage : %s <dll> <bundle>\n", argv[0]); return 2; }
@@ -274,6 +302,7 @@ int main(int argc, char **argv)
     ((f0)APPEL(aff, 0))(aff);
     ((f0)APPEL(io, 0))(io);
     for (int cas = 0; cas < 3; cas++) essai_attachement(m, cas);
+    essai_prereglage_sans_gain(m);
     printf("%s : %d échec(s)\n", echecs ? "ÉCHEC" : "RÉUSSI", echecs);
     return echecs ? 1 : 0;
 }

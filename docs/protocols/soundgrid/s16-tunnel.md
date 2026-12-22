@@ -1,9 +1,8 @@
 # S16 tunnel: property `0x53`
 
 > [!IMPORTANT]
-> **Simulated only.** The firmware of the S16 target implements this identity and this tunnel since commit 63847fb, and
-> the "S16 Control" module uses them, each tested against its own model. They were never run together, that firmware was
-> never loaded on an S16, and LV1 has never loaded the module.
+> **First run on one S16 on 2026-12-22**, firmware of commit 63847fb and "S16 Control" 1.0.0.0 in LV1: attachment, gains
+> and 48 V acknowledged, meters received (**Hardware**, from the log of the module). The rest of this page is **Simulated**.
 
 The S16 module uses the [SD8 tunnel](sd8-tunnel.md): same property, same transport, same sub-commands, same attachment
 sequence. This page lists only what differs. Driver side:
@@ -47,6 +46,6 @@ Gain in dB = -2.5 + 2.5 x step, steps 0 to 19, as on the SD8.
 | Module against its simulated S16 | **Software**, on Windows |
 | Firmware side, host tests of the S16 target (commit 63847fb) | **Simulated** |
 | Module and firmware compared by reading their sources | they agree on every field of this page |
-| Module with the firmware, on an S16 | **never tried** |
-| Module loaded by LV1 | **never** |
-| Pair (11, 217) accepted by LV1 | **Inferred** from (11, 216), which LV1 accepted |
+| Module with the firmware, on an S16, in LV1 | **Hardware**, 2026-12-22 (log of the module 1.0.0.0) |
+| Pair (11, 217) accepted by LV1 | **Hardware**, same run |
+| State after the firmware starts | 0 dB, 48 V off on every input: the firmware does not know the earlier settings of the S16 and replaces them (**Hardware**, console of the firmware) |

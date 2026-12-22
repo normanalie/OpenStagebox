@@ -9,7 +9,7 @@ an official specification, and the project is not affiliated with Waves Audio.
 | This page | frames, services, audio streams, clock, capabilities |
 | [Device identity](device-identity.md) | how the stagebox presents itself, MAC address |
 | [SD8 tunnel](sd8-tunnel.md) | private gain, 48 V and meter commands between the LV1 driver and the firmware |
-| [S16 tunnel](s16-tunnel.md) | the same for the S16 module, simulated only |
+| [S16 tunnel](s16-tunnel.md) | the same for the S16 module |
 
 Claims are marked **Verified** (tried on hardware), **External** (documented by another project), **Inferred**
 (deduced, not proven) or **Unknown**.

@@ -27,7 +27,7 @@ Test on Windows:
 ```
 
 **Status.** Version 1.1.2.0, the one these sources build, keeps gain and 48 V settings that arrive while another one is
-being sent or while the SD8 connects, and leaves the other channels as they are. **Software** only: LV1 has not loaded it,
+being sent or while the SD8 connects, and leaves the other channels as they are. A preset without gains no longer resets them. **Software** only: LV1 has not loaded it,
 and the Manager still installs 1.1.1.0.
 
 Version 1.1.1.0 differs from 1.0.1.1 only by its module version; LV1 16.5.267.371 loaded it on 2026-12-18. Version 1.0.1.1 was loaded by LV1 16.5.267.371: attachment, gain, 48 V and clock
@@ -51,8 +51,13 @@ coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture
 | Item | Status |
 |---|---|
 | Module against a simulated S16, touch logic, drawing of the panel | **Software**, Windows, 2026-12-22 |
-| Module loaded by LV1 | **never** |
-| Firmware with the identity (11, 217) and the tunnel this module needs | **Simulated** (S16 target, commit 63847fb), never loaded on an S16: [tunnel](../../docs/protocols/soundgrid/s16-tunnel.md) |
+| Module 1.0.0.0 loaded by LV1 16.5.267.371, with an S16 running the firmware of commit 63847fb | **Hardware**, 2026-12-22: S16 attached, settings sent and acknowledged, meters received, clock passed to LV1; reported working by the owner |
+| Module 1.0.1.0, the one these sources build: a preset without gains no longer resets the S16; gains written in the log | **Software** only |
+| Tunnel between the module and that firmware | [tunnel](../../docs/protocols/soundgrid/s16-tunnel.md) |
+
+**Gains at the first connection.** The firmware of commit 63847fb starts with 0 dB and 48 V off on the 16 inputs and
+sends that to the S16 at once: the gains set before on the S16 are lost, and LV1 shows 0 dB. The module reads the state of
+the firmware, not the earlier settings of the S16.
 
 The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager does not know it.
 

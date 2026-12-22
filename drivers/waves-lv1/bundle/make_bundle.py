@@ -24,11 +24,11 @@ import zlib
 
 VENDEUR = 11
 # Par appareil : (numéro d'appareil, version du module, version annoncée par le firmware, version du
-# tunnel) = APPAREIL, VERSION_MODULE et TUNNEL_VERSION de devices/<appareil>/driver.c. Celles
-# du S16 n'ont été essayées qu'en simulation.
+# tunnel) = APPAREIL, VERSION_MODULE et TUNNEL_VERSION de devices/<appareil>/driver.c. LV1 a
+# accepté celles du S16 (module 1.0.0.0) le 2026-12-22.
 APPAREILS = {
     "sd8": (216, "1.1.2.0", "1.1.1", 1),
-    "s16": (217, "1.0.0.0", "1.1.1", 1),
+    "s16": (217, "1.0.1.0", "1.1.1", 1),
 }
 # Versions des services annoncées par le firmware (fw/sg.c).
 NOEUDS = [(0, "1.5"), (1, "1.16"), (2, "1.17"), (4, "1.6"), (6, "1.7"), (9, "1.4"), (10, "1.2"), (16, "1.1")]

@@ -3,8 +3,8 @@
  * devices/sd8/driver.c, which explains the ABI, the threads and the call order of LV1.
  *
  * It claims the pair (vendor 11 = Music Tribe, device 217) and talks to the S16 through its own
- * tunnel (property 0x53). Simulated only: never tried with a real
- * S16. See docs/protocols/soundgrid/s16-tunnel.md.
+ * tunnel (property 0x53). First loaded by LV1 with a real S16 on
+ * 2026-12-22 (1.0.0.0). See docs/protocols/soundgrid/s16-tunnel.md.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -21,7 +21,7 @@
 
 #define VENDEUR 11
 #define APPAREIL 217
-#define VERSION_MODULE 0x0001000000000000ULL /* 1.0.0.0 : 4 x 16 bits */
+#define VERSION_MODULE 0x0001000000010000ULL /* 1.0.1.0 : 4 x 16 bits */
 #define TUNNEL_PROTO 0x53
 #define TUNNEL_VERSION 1
 #define T_VERSION 0x01
@@ -109,6 +109,7 @@ struct appareil {
     int gain_neuf, fantome_neuf;
     /* état relu ; rien n'est envoyé avant lui, sauf un préréglage complet */
     int etat_lu;
+    int gains_connus;   /* gains lus ou préréglage complet reçu : sinon pas[] n'est qu'un défaut, à ne pas annoncer */
     float niveau[S16_NIN + S16_NOUT];
     int niveaux_valides;
 };
@@ -236,12 +237,22 @@ static u64 io_down(void *s)
     return 0;
 }
 
-/* Préréglage (fichier de spectacle de LV1), en YAML comme ceux des modules Waves. */
+/* Gains et 48 V dans le journal ; verrou tenu par l'appelant, ou valeurs copiées. */
+static void ecrire_gains(int id, const char *quoi, const int *pas, int fantome)
+{
+    char t[8 * S16_NIN + 1];
+    int n = 0;
+    for (int i = 0; i < S16_NIN; i++) n += snprintf(t + n, sizeof t - n, " %.1f", pas_db(pas[i]));
+    ecrire("appareil %d : %s, gains%s, 48 V %04x", id, quoi, t, fantome);
+}
+
+/* Un préréglage ne règle que les voies qu'il contient ; celui du bundle, par défaut, n'en contient aucune.
+ * Préréglage (fichier de spectacle de LV1), en YAML comme ceux des modules Waves. */
 static u64 io_set_chunk(void *s, const char *y)
 {
     appareil *a = de(s);
     if (!y) return 0;
-    int section = 0, carte = 0;
+    int section = 0, carte = 0, gains = 0, fantomes = 0;
     AcquireSRWLockExclusive(&verrou);
     for (const char *l = y; *l;) {
         const char *fin = strchr(l, '\n');
@@ -264,6 +275,8 @@ static u64 io_set_chunk(void *s, const char *y)
             } else if (section == 2 && carte && *v) {
                 int voie = atoi(t);
                 if (voie >= 0 && voie < S16_NIN) {
+                    if (carte == 1) gains |= 1 << voie;
+                    else fantomes |= 1 << voie;
                     if (carte == 1) a->pas[voie] = db_pas(atof(v));
                     else if (atoi(v)) a->fantome |= 1 << voie;
                     else a->fantome &= ~(1 << voie);
@@ -272,11 +285,15 @@ static u64 io_set_chunk(void *s, const char *y)
         }
         l += n + (fin ? 1 : 0);
     }
-    a->prereglage_recu = 1;
-    a->a_envoyer = a->a_notifier = 1;
-    a->gain_neuf = a->fantome_neuf = (1 << S16_NIN) - 1;
+    a->gain_neuf |= gains;
+    a->fantome_neuf |= fantomes;
+    if (gains == (1 << S16_NIN) - 1 && fantomes == (1 << S16_NIN) - 1) a->prereglage_recu = a->gains_connus = 1;
+    if (gains || fantomes) a->a_envoyer = a->a_notifier = 1;
+    int pas[S16_NIN], fantome = a->fantome;
+    memcpy(pas, a->pas, sizeof pas);
     ReleaseSRWLockExclusive(&verrou);
-    ecrire("appareil %d : préréglage reçu", a->id);
+    if (gains || fantomes) ecrire_gains(a->id, "préréglage reçu", pas, fantome);
+    else ecrire("appareil %d : préréglage reçu, sans gain", a->id);
     SetEvent(evt_travail);
     panneau_rafraichir(a->id);
     return 1;
@@ -291,9 +308,11 @@ static u64 io_get_chunk(void *s, void *c)
                      "common:\n  vendor_id: %d\n  device_id: %d\n  preferred_major_clock_source: %u\n"
                      "  preferred_minor_clock_source: %u\n  sample_rate: %u\n\nS16:\n  mic_gain_map:\n",
                      VENDEUR, APPAREIL, a->majeure, a->mineure, a->frequence ? a->frequence : 48000);
-    for (int i = 0; i < S16_NIN; i++) n += snprintf(y + n, sizeof y - n, "    %d: %.1f\n", i, pas_db(a->pas[i]));
+    for (int i = 0; i < S16_NIN; i++)
+        if (a->gains_connus || a->gain_neuf >> i & 1) n += snprintf(y + n, sizeof y - n, "    %d: %.1f\n", i, pas_db(a->pas[i]));
     n += snprintf(y + n, sizeof y - n, "  mic_phantom_map:\n");
-    for (int i = 0; i < S16_NIN; i++) n += snprintf(y + n, sizeof y - n, "    %d: %d\n", i, a->fantome >> i & 1);
+    for (int i = 0; i < S16_NIN; i++)
+        if (a->gains_connus || a->fantome_neuf >> i & 1) n += snprintf(y + n, sizeof y - n, "    %d: %d\n", i, a->fantome >> i & 1);
     ReleaseSRWLockShared(&verrou);
     cbs(c, y);
     return 1;
@@ -412,6 +431,7 @@ static u64 io_usine(void *s)
     a->fantome = 0;
     a->a_envoyer = a->a_notifier = 1;
     a->gain_neuf = a->fantome_neuf = (1 << S16_NIN) - 1;
+    a->gains_connus = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
     return 1;
@@ -621,7 +641,7 @@ typedef u64 (*fn_horloge)(void *, const uint8_t *, const uint8_t *, int32_t, uin
 typedef struct {
     void *commun, *gain_hote;
     uint8_t mac[8];
-    int pret, pas[S16_NIN], fantome;
+    int pret, connus, pas[S16_NIN], fantome;
     uint8_t maitre[8];
     uint32_t frequence, source, suivi;
 } instantane;
@@ -632,7 +652,7 @@ static void appliquer_etat(appareil *a, const uint8_t *rx)
     for (int i = 0; i < S16_NIN; i++)
         if (!(a->gain_neuf >> i & 1)) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
     a->fantome = (a->fantome & a->fantome_neuf) | ((rx[16] | rx[17] << 8) & ~a->fantome_neuf);
-    a->etat_lu = 1;
+    a->etat_lu = a->gains_connus = 1;
     ReleaseSRWLockExclusive(&verrou);
 }
 
@@ -660,6 +680,7 @@ static void travailler(appareil *a, int panneau)
     if (identifier) a->a_identifier = 0, ident = a->identifie = a->ident_voulue;
     memcpy(c.pas, a->pas, sizeof c.pas);
     c.fantome = a->fantome;
+    c.connus = a->gains_connus;
     int horloge = c.pret && a->maitre_connu && (a->a_horloge || premier);
     if (horloge) {
         a->a_horloge = 0;
@@ -686,8 +707,10 @@ static void travailler(appareil *a, int panneau)
         AcquireSRWLockShared(&verrou);
         memcpy(c.pas, a->pas, sizeof c.pas);
         c.fantome = a->fantome;
+        c.connus = 1;
         if (a->a_envoyer) SetEvent(evt_travail);
         ReleaseSRWLockShared(&verrou);
+        ecrire_gains(a->id, "état lu", c.pas, c.fantome);
         notifier = 1;
     }
     if (envoyer) {
@@ -696,9 +719,9 @@ static void travailler(appareil *a, int panneau)
         int ok = tunnel(c.commun, c.mac, T_GAIN, tx, sizeof tx, rx, ETAT_LG, 200);
         ok = tunnel(c.commun, c.mac, T_FANTOME, m, sizeof m, rx, ETAT_LG, 200) && ok;
         if (ok) appliquer_etat(a, rx);
-        ecrire("appareil %d : réglages envoyés%s", a->id, ok ? "" : " (sans réponse)");
+        ecrire_gains(a->id, ok ? "réglages envoyés" : "réglages envoyés (sans réponse)", c.pas, c.fantome);
     }
-    if (notifier && c.gain_hote && c.pret) {
+    if (notifier && c.connus && c.gain_hote && c.pret) {
         /* WavesGainChanged : set_preamp_gain(mac, voie, dB), set_phantom(mac, voie, actif). */
         for (int i = 0; i < S16_NIN; i++) {
             ((fn_gain_hote)RANG(c.gain_hote, 0))(c.gain_hote, c.mac, (uint32_t)i, pas_db(c.pas[i]));

@@ -109,7 +109,7 @@ the S16 identity, OUT +16 for the STG-1608. OUT +8 and the SPLITTER modes are re
 | Presence name | `S16 ` (with the trailing space) |
 | Third byte of the MAC address | `0x36` |
 
-**Simulated** only: no S16 has announced it, and LV1 has not met it. Device number 217 is chosen by this project, like
+**Hardware**: LV1 accepted it on one S16 on 2026-12-22. Device number 217 is chosen by this project, like
 216 for the SD8, and is **not allocated by Waves or Music Tribe**. Any other property gets an empty reply.
 
 ### STG-1608 identity
