@@ -217,16 +217,16 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | `test-mode` | mode from the `0x0E` values read on a S16 in ten front panel modes; address from the Device DNA; LED patterns |
 | others | identical to the SD8 target: processor, Ethernet, register bus |
 
-### Resources (ISE 14.7, sources of commit 41281d8)
+### Resources (ISE 14.7, sources of commit 63847fb)
 
 | Item | Value |
 |---|---|
 | Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter or the wide streams |
 | Slices, flip-flops | 7,033 of 11,264; 7,470 of 22,528 |
-| 100 MHz domain | 9.889 ns for 10 ns (0.111 ns margin, start of an audio packet to the frozen stream settings); all constraints met (PLL domain 13.503 ns for 20 ns) |
-| Processor program | 20,302 of 20,480 bytes; 20,126 with the S16 and STG-1608 identities (not built with ISE yet) |
+| 100 MHz domain | 9.922 ns for 10 ns (0.078 ns margin); all constraints met (PLL domain 13.096 ns for 20 ns) |
+| Processor program | 20,126 of 20,480 bytes |
 | Outputs | 29: the 26 of the earlier image plus A4, B4, A3 (meter); A6 and B6 are inputs; L1 and A7 stay inputs |
-| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `52501515e681b4206cc2328d6e7acc0b4f1629a5c2b5929e77fd688bb6b95c7b` |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `06a2a7f8bc983fdf4a74985e2515a639c13b1483e54d8a6ec9c721779bbe654e` |
 
 ## Proposed test of this image
 
