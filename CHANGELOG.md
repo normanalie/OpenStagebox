@@ -6,6 +6,9 @@ Versions of the three components are independent. Dates are build dates.
 
 - LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Never loaded by LV1 nor
   tried with a real S16.
+- LV1 driver for the SD8: a gain or 48 V setting made while another one is being sent, or during the first state read, is
+  no longer lost and no longer resets the other channels. Simulated SD8 only. The module version is still 1.1.1.0 and
+  must be raised before a release.
 
 ## 2026-12-18: first public structure
 

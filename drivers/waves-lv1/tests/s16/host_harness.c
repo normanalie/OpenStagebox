@@ -120,6 +120,7 @@ static void regler_pendant(void)
 {
     pendant_gain = NULL;
     ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 11, 30.0);
+    ((f2)APPEL(g_concurrent, 8))(g_concurrent, 12, 1);
 }
 
 static void regler_pendant_etat(void)
@@ -146,12 +147,16 @@ static void essai_attachement(void *m, int cas)
     if (cas == 1) pendant_etat = regler_pendant_etat;
     else regler_pendant_etat();
     etat_muet = cas == 2;
+    for (int i = 0; i < 16; i++) notif_gain[i] = -99, notif_fantome[i] = -1;
     ((f1)APPEL(io, 10))(io, (u64)fw);
     Sleep(2500);
     int autres = 1;
     for (int i = 0; i < 16; i++) autres &= i == 6 || sim_pas[i] == 5;
     VERIF(autres && sim_pas[6] == 13 && sim_fantome == 0x008f, "réglage %s : lui seul change (voie 1 pas %u, voie 7 pas %u, 48 V %04x)",
           nom[cas], sim_pas[0], sim_pas[6], sim_fantome);
+    VERIF(notif_gain[0] == 10.0 && notif_gain[15] == 10.0 && notif_gain[6] == 30.0 && notif_fantome[0] == 1 && notif_fantome[7] == 1
+              && notif_fantome[15] == 0,
+          "LV1 informé de l'état réuni (voie 1 : %g dB, voie 7 : %g dB)", notif_gain[0], notif_gain[6]);
     ((f0)APPEL(io, 11))(io);
     ((f0)APPEL(io, 0))(io);
 }
@@ -246,6 +251,10 @@ int main(int argc, char **argv)
     Sleep(2500);
     VERIF(sim_pas[10] == 9 && sim_pas[11] == 13 && ((fd1)APPEL(gain, 6))(gain, 11) == 30.0,
           "réglage concurrent gardé (voie 12 : pas %u)", sim_pas[11]);
+    VERIF(sim_fantome == 0x9010 && (((f1)APPEL(gain, 9))(gain, 12) & 0xff) == 1,
+          "48 V réglé pendant l'échange gardé (voie 13 : masque %04x)", sim_fantome);
+    ((f2)APPEL(gain, 8))(gain, 12, 0);
+    Sleep(1500);
 
     /* préréglage : aller-retour */
     cbs y = {(void *)cbs_set, ""};
