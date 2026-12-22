@@ -26,7 +26,7 @@
 
 #define VENDEUR 11
 #define APPAREIL 216
-#define VERSION_MODULE 0x0001000100010000ULL /* 1.1.1.0 : 4 x 16 bits */
+#define VERSION_MODULE 0x0001000100020000ULL /* 1.1.2.0 : 4 x 16 bits */
 #define TUNNEL_PROTO 0x53
 #define TUNNEL_VERSION 1
 #define T_VERSION 0x01
@@ -112,7 +112,7 @@ struct appareil {
     /* channels set since the last send, one bit each: newer than any reply of the SD8 */
     int gain_touche, fantome_touche;
     int a_envoyer, a_notifier, a_identifier, ident_voulue, identifie, prereglage_recu;
-    /* état relu */
+    /* état relu ; rien n'est envoyé avant lui, sauf un préréglage complet */
     int etat_lu;
     float niveau[2 * SD8_NVOIES];
     int niveaux_valides;
@@ -221,6 +221,7 @@ static u64 io_up(void *s, const void *info)
     AcquireSRWLockExclusive(&verrou);
     a->en_ligne = 1;
     a->en_ligne_traite = 0;
+    a->etat_lu = 0;
     ReleaseSRWLockExclusive(&verrou);
     ecrire("appareil %d en ligne", a->id);
     SetEvent(evt_travail);
@@ -644,7 +645,7 @@ static void appliquer_etat(appareil *a, const uint8_t *rx)
 static void travailler(appareil *a, int panneau)
 {
     instantane c;
-    int premier, envoyer, notifier, identifier, ident = 0;
+    int premier, lire, envoyer, notifier, identifier, ident = 0;
     AcquireSRWLockExclusive(&verrou);
     if (!a->utilise) {
         ReleaseSRWLockExclusive(&verrou);
@@ -656,7 +657,8 @@ static void travailler(appareil *a, int panneau)
     c.pret = a->en_ligne && a->mac_connue && a->commun;
     premier = c.pret && !a->en_ligne_traite;
     if (premier) a->en_ligne_traite = 1;
-    envoyer = c.pret && (a->a_envoyer || (premier && a->prereglage_recu));
+    lire = c.pret && !a->etat_lu && !a->prereglage_recu;   /* recommencé tant que le SD8 ne répond pas */
+    envoyer = c.pret && !lire && (a->a_envoyer || (premier && a->prereglage_recu));
     if (envoyer) a->a_envoyer = a->gain_touche = a->fantome_touche = 0;
     notifier = a->a_notifier;
     a->a_notifier = 0;
@@ -683,13 +685,15 @@ static void travailler(appareil *a, int panneau)
                    rx[4] | rx[5] << 8, rx[8], rx[9], rx[10], rx[11], rx[20], rx[21]);
         else
             ecrire("!! appareil %d : pas de réponse aux informations", a->id);
-        if (!envoyer) {     /* aucun préréglage : l'état de la carte fait foi */
-            if (tunnel(c.commun, c.mac, T_ETAT, NULL, 0, rx, 16, 200)) {
-                appliquer_etat(a, rx);
-                memcpy(c.pas, a->pas, sizeof c.pas);
-                c.fantome = a->fantome;
-            }
-        }
+        notifier |= !lire;
+    }
+    if (lire && tunnel(c.commun, c.mac, T_ETAT, NULL, 0, rx, 16, 200)) {   /* l'état de la carte fait foi */
+        appliquer_etat(a, rx);
+        AcquireSRWLockShared(&verrou);
+        memcpy(c.pas, a->pas, sizeof c.pas);
+        c.fantome = a->fantome;
+        if (a->a_envoyer) SetEvent(evt_travail);
+        ReleaseSRWLockShared(&verrou);
         notifier = 1;
     }
     if (envoyer) {

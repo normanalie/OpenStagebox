@@ -27,7 +27,7 @@ VENDEUR = 11
 # tunnel) = APPAREIL, VERSION_MODULE et TUNNEL_VERSION de devices/<appareil>/driver.c. Celles
 # du S16 n'ont été essayées qu'en simulation.
 APPAREILS = {
-    "sd8": (216, "1.1.1.0", "1.1.1", 1),
+    "sd8": (216, "1.1.2.0", "1.1.1", 1),
     "s16": (217, "1.0.0.0", "1.1.1", 1),
 }
 # Versions des services annoncées par le firmware (fw/sg.c).

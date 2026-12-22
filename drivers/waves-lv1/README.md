@@ -26,14 +26,18 @@ Test on Windows:
 .\render_panel.exe panel.bmp
 ```
 
-**Status.** Version 1.1.1.0 differs from 1.0.1.1 only by its module version; LV1 16.5.267.371 loaded it on 2026-12-18. Version 1.0.1.1 was loaded by LV1 16.5.267.371: attachment, gain, 48 V and clock
+**Status.** Version 1.1.2.0, the one these sources build, keeps gain and 48 V settings that arrive while another one is
+being sent or while the SD8 connects, and leaves the other channels as they are. **Software** only: LV1 has not loaded it,
+and the Manager still installs 1.1.1.0.
+
+Version 1.1.1.0 differs from 1.0.1.1 only by its module version; LV1 16.5.267.371 loaded it on 2026-12-18. Version 1.0.1.1 was loaded by LV1 16.5.267.371: attachment, gain, 48 V and clock
 work at 44.1 and 48 kHz. Before the version change, `make bundle` gave back the exact files that LV1 loaded, with the Behringer
 front panel picture: the panel masks AES50 lamp B and tags "SoundGrid" over "AES50". At 88.2 and 96 kHz there is no audio and LV1 gives no warning.
 
 ## S16 Control
 
 Module for the Behringer S16: 16 inputs (gain -2.5 to 45 dB in 2.5 dB steps, 48 V, meters), 8 outputs (meters), Identify,
-with the interface rules of the SD8 panel. The SD8 module and its files are unchanged.
+with the interface rules of the SD8 panel. Its sources are separate from those of the SD8 module.
 
 ```bash
 make -C drivers/waves-lv1 s16
