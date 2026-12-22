@@ -21,6 +21,7 @@ static int echecs;
 /* ---------- SD8 simulé ---------- */
 
 static uint8_t sim_pas[8] = {1, 1, 1, 1, 1, 1, 1, 1}, sim_fantome;
+static void (*pendant_gain)(void);   /* called during a gain command (concurrent setting) */
 static int n_tunnel[256];
 
 static void etat(uint8_t *rx, uint32_t nrx)
@@ -57,6 +58,7 @@ static u64 sim_tunnel(void *self, const uint8_t *mac, uint32_t proto, uint32_t s
         for (uint32_t i = 0; i + 1 < ntx; i += 2)
             if (tx[i] < 8) sim_pas[tx[i]] = tx[i + 1] > 19 ? 19 : tx[i + 1];
         etat(rx, nrx);
+        if (pendant_gain) pendant_gain();
         return 1;
     case 0x13: if (ntx >= 1) sim_fantome = tx[0]; etat(rx, nrx); return 1;
     }
@@ -104,6 +106,14 @@ typedef u64 (*f2)(void *, u64, u64);
 typedef u64 (*f4)(void *, u64, u64, u64, u64);
 typedef double (*fd1)(void *, u64);
 typedef u64 (*fsg)(void *, u64, double);
+
+static void *g_concurrent;
+static void regler_pendant(void)
+{
+    pendant_gain = NULL;
+    ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 6, 30.0);
+    ((f2)APPEL(g_concurrent, 8))(g_concurrent, 7, 1);
+}
 
 int main(int argc, char **argv)
 {
@@ -177,6 +187,19 @@ int main(int argc, char **argv)
     VERIF(sim_pas[2] == 6, "gain voie 3 : 12,4 dB -> pas %u (12,5 dB)", sim_pas[2]);
     VERIF(sim_fantome == 0x10, "48 V voie 5 : masque %02x", sim_fantome);
     VERIF(((fd1)APPEL(gain, 6))(gain, 2) == 12.5, "relu 12,5 dB");
+
+    /* settings that arrive while another one is being sent must not be lost */
+    g_concurrent = gain;
+    pendant_gain = regler_pendant;
+    ((fsg)APPEL(gain, 5))(gain, 5, 20.0);
+    Sleep(2500);
+    VERIF(sim_pas[5] == 9, "gain voie 6 : 20 dB -> pas %u", sim_pas[5]);
+    VERIF(sim_pas[6] == 13 && ((fd1)APPEL(gain, 6))(gain, 6) == 30.0,
+          "gain réglé pendant l'échange gardé (voie 7 : pas %u, relu %g dB)", sim_pas[6], ((fd1)APPEL(gain, 6))(gain, 6));
+    VERIF(sim_fantome == 0x90 && (((f1)APPEL(gain, 9))(gain, 7) & 0xff) == 1,
+          "48 V réglé pendant l'échange gardé (voie 8 : masque %02x)", sim_fantome);
+    ((f2)APPEL(gain, 8))(gain, 7, 0);
+    Sleep(1500);
 
     /* préréglage : aller-retour */
     cbs y = {(void *)cbs_set, ""};

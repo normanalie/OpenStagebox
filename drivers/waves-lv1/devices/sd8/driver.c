@@ -626,8 +626,10 @@ typedef struct {
 static void appliquer_etat(appareil *a, const uint8_t *rx)
 {
     AcquireSRWLockExclusive(&verrou);
-    for (int i = 0; i < SD8_NVOIES; i++) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
-    a->fantome = rx[8];
+    if (!a->a_envoyer) {   /* a setting that arrived during the exchange is newer than this reply */
+        for (int i = 0; i < SD8_NVOIES; i++) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
+        a->fantome = rx[8];
+    }
     a->etat_lu = 1;
     ReleaseSRWLockExclusive(&verrou);
 }
