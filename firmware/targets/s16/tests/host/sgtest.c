@@ -1,6 +1,6 @@
 /* Banc hôte du plan de contrôle : lit des commandes sur l'entrée standard, écrit ce que sg.c émet.
  *
- *   sgtest [D|IOX|STG [adresse MAC en hexadécimal]]       (IOX et 02:53:44:38:00:01 par défaut)
+ *   sgtest [D|S16|STG [adresse MAC en hexadécimal]]       (S16 et 02:53:44:38:00:01 par défaut)
  *
  *   H <st> <ms> <trame en hexadécimal>   une trame reçue
  *   T <st> <ms>                          un appel périodique
@@ -50,14 +50,17 @@ void sg_send(const uint8_t *f, unsigned len)
 int main(int argc, char **argv)
 {
     uint8_t mac[6] = { 0x02, 0x53, 0x44, 0x38, 0x00, 0x01 };
-    const struct sg_identity *id = &sg_id_iox;
+    const struct sg_identity *id = &sg_id_s16;
     static char line[8192];
     static uint8_t frame[2048];
     show_console = getenv("SGTEST_CONSOLE") != NULL;
     ref_meters = getenv("SGTEST_METERS") != NULL;
     show_preamp = getenv("SGTEST_PREAMP") != NULL;
     if (getenv("SGTEST_DNA")) dna = strtoull(getenv("SGTEST_DNA"), 0, 16);
-    if (argc > 1) id = !strcmp(argv[1], "D") ? &sg_id_d : !strcmp(argv[1], "STG") ? &sg_id_stg : &sg_id_iox;
+    if (argc > 1) id = !strcmp(argv[1], "STG") ? &sg_id_stg : &sg_id_s16;
+#if SG_WITH_D
+    if (argc > 1 && !strcmp(argv[1], "D")) id = &sg_id_d;
+#endif
     if (argc > 1 && !strcmp(argv[1], "D")) memcpy(mac, "\x00\x1c\xd1\xfd\x00\x01", 6);
     if (argc > 2) for (int i = 0; i < 6; i++) { unsigned b; sscanf(argv[2] + 2 * i, "%2x", &b); mac[i] = (uint8_t)b; }
     sg_init(&dev, mac, id);

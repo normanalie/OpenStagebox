@@ -3,8 +3,9 @@
 
     test_mode.py <fwtest>
 
- - Choix du mode : attente d'une écriture de 0x0E, puis 1 s sans changement des bits 15:14 ;
-   A1-8 = STG-1608, A17-24 = IOX, A9-16 et 11 = erreur ; sans écriture au bout de 15 s : erreur.
+ - Choix du mode : attente d'une écriture de 0x0E, puis 1 s sans changement de la position ;
+   A1-8 (voyants OUT éteints) = S16, A17-24 (OUT +16) = STG-1608, A9-16 (OUT +8), 11 et modes
+   SPLITTER (bits 10:8 non nuls) = erreur ; sans écriture au bout de 15 s : erreur.
  - Adresse : 02:53:<mode>:<24 bits de poids faible du CRC-32 des 8 octets petit-boutistes du DNA>,
    calculée ici avec zlib.
  - LED : modèle indépendant du tableau des motifs, comparé sur des états et instants tirés au
@@ -13,7 +14,7 @@
 """
 import random, subprocess, sys, zlib, struct
 
-WAIT, STG, IOX, ERR_SEL, ERR_MCU = 0, 1, 2, 3, 4
+WAIT, S16, STG, ERR_SEL, ERR_MCU = 0, 1, 2, 3, 4
 
 
 def run(prog, lines):
@@ -25,18 +26,28 @@ def mode_cases():
     """(nom, [(écritures, 0x0E, ms)], mode attendu après chaque pas)"""
     c = []
     c.append(('MCU muet', [(0, 0, t) for t in (0, 5000, 14999, 15000)], [WAIT, WAIT, WAIT, ERR_MCU]))
-    c.append(('A1-8', [(1, 0x00000000, 100), (1, 0, 1099), (1, 0, 1100)], [WAIT, WAIT, STG]))
-    c.append(('A17-24 (bit 17 du modèle posé)', [(1, 0x00028000, 20), (1, 0x00028000, 1019), (1, 0x00028000, 1020)], [WAIT, WAIT, IOX]))
+    c.append(('A1-8', [(1, 0x00000000, 100), (1, 0, 1099), (1, 0, 1100)], [WAIT, WAIT, S16]))
+    c.append(('A17-24 (bit 17 du modèle posé)', [(1, 0x00028000, 20), (1, 0x00028000, 1019), (1, 0x00028000, 1020)], [WAIT, WAIT, STG]))
     c.append(('A9-16', [(1, 0x00024000, 20), (1, 0x00024000, 1020)], [WAIT, ERR_SEL]))
+    # Valeurs relevées sur un S16 en parcourant les modes de façade (2026-12-19).
+    for name, r, want in (('Normal 44,1', 0xFA010000, S16), ('SN MASTER 48', 0xFA000000, S16), ('OUT +16', 0xFA018000, STG),
+                          ('OUT +8', 0xFA014000, ERR_SEL), ('SP1', 0xFA010100, ERR_SEL), ('SP2.3', 0xFA010200, ERR_SEL),
+                          ('SP3.3', 0xFA010300, ERR_SEL), ('SP2.2', 0xFA010400, ERR_SEL), ('S48', 0xFA000100, ERR_SEL),
+                          ('C48', 0xFA000500, ERR_SEL)):
+        c.append(('façade ' + name, [(1, r, 0), (1, r, 1000)], [WAIT, want]))
+    c.append(('changement d\'entrée choisie, de fréquence : même position', [(1, 0xFA010000, 0), (2, 0xFA040000, 900), (2, 0xFA040000, 1000)],
+              [WAIT, WAIT, S16]))
+    c.append(('SPLITTER puis Normal', [(1, 0xFA010100, 0), (2, 0xFA010000, 900), (2, 0xFA010000, 1899), (2, 0xFA010000, 1900)],
+              [WAIT, WAIT, WAIT, S16]))
     c.append(('11 (impossible)', [(1, 0x0000c000, 20), (1, 0x0000c000, 1020)], [WAIT, ERR_SEL]))
     c.append(('reg_init puis sélecteur sur A17-24', [(1, 0, 50), (2, 0x8000, 300), (2, 0x8000, 1299), (2, 0x8000, 1300)],
-              [WAIT, WAIT, WAIT, IOX]))
+              [WAIT, WAIT, WAIT, STG]))
     c.append(('valeur à 0 tant que le MCU n\'a rien écrit', [(0, 0, 100), (0, 0, 3000), (1, 0x8000, 3100), (1, 0x8000, 4100)],
-              [WAIT, WAIT, WAIT, IOX]))
+              [WAIT, WAIT, WAIT, STG]))
     c.append(('première écriture tardive (14,9 s)', [(0, 0, 14900), (1, 0x8000, 14950), (1, 0x8000, 15949), (1, 0x8000, 15950)],
-              [WAIT, WAIT, WAIT, IOX]))
+              [WAIT, WAIT, WAIT, STG]))
     c.append(('sélecteur qui bouge', [(1, 0x8000, 0), (2, 0x0000, 800), (3, 0x8000, 1600), (3, 0x8000, 2599), (3, 0x8000, 2600)],
-              [WAIT, WAIT, WAIT, WAIT, IOX]))
+              [WAIT, WAIT, WAIT, WAIT, STG]))
     return c
 
 
@@ -88,9 +99,9 @@ def main():
 
     rnd = random.Random(7)
     dnas = [0, 1, (1 << 57) - 1, 0x1c0ffee12345678, 0xffffffffffffffff] + [rnd.getrandbits(57) for _ in range(50)]
-    lines = ['M %x %x' % (m, d) for d in dnas for m in (0x38, 0x49)]
+    lines = ['M %x %x' % (m, d) for d in dnas for m in (0x36, 0x47)]
     got = run(prog, lines)
-    want = ['mac ' + mac_ref(m, d).hex() for d in dnas for m in (0x38, 0x49)]
+    want = ['mac ' + mac_ref(m, d).hex() for d in dnas for m in (0x36, 0x47)]
     ok = got == want and len({g for g in got}) == len(got) - 2      # DNA 57 bits à 1 et 64 bits à 1 : même adresse
     print('adresse tirée du DNA : %d cas, %s' % (len(lines), 'conformes à zlib.crc32' if ok else 'FAUX'))
     if not ok:

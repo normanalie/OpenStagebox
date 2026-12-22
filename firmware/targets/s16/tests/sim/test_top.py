@@ -9,13 +9,13 @@ est simulé.
     test_top.py check <dossier> <scénario> <sgtest>     vérifie tx.txt, jtag.txt, r0f.txt
 
 Scénarios (docs/developer/firmware-architecture.md) :
-  stg       plage A1-8 : identité STG-1608, passerelles 0x33 et 0x34, adresse 02:53:47:<DNA>
-  iox       sélecteur sur A17-24 : identité IOX (l'IOX d'avant, à l'adresse près), puis le
-            sélecteur passe sur A1-8 après le choix : une ligne de console, rien ne change
-  erreur    sélecteur sur A9-16 : rien sur le réseau, message sur la console
+  s16       voyants OUT éteints (A1-8) : identité S16, tunnel 0x53, adresse 02:53:36:<DNA>
+  stg       OUT +16 (A17-24) : identité STG-1608, passerelles 0x33 et 0x34, adresse 02:53:47:<DNA>, puis
+            la façade passe sur A1-8 après le choix : une ligne de console, rien ne change
+  erreur    OUT +8 (A9-16) : rien sur le réseau, message sur la console
   muet      le MCU n'écrit jamais 0x0E : erreur au bout du délai
   sans-dna  Device DNA illisible : erreur, jamais d'émission
-  stg-512   comme stg, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
+  s16-512   comme s16, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
   bascule   STG maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
             audio de la première continuent sans trou jusqu'à la date de bascule rendue par
             activate_config, le premier paquet de la seconde porte exactement cette date
@@ -45,13 +45,13 @@ SG = b'\x89\x08'
 TAG = b'\x81\x00\xe0\x00'
 
 SCENARIOS = {
-    'stg': ('-DSEL_POS=0', 'STG', 0x47),
-    'stg-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'STG', 0x47),
-    'iox': ('-DSEL_POS=2 -DSEL_LATE=0', 'IOX', 0x49),
+    's16': ('-DSEL_POS=0', 'S16', 0x36),
+    's16-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'S16', 0x36),
+    'stg': ('-DSEL_POS=2 -DSEL_LATE=0', 'STG', 0x47),
     'erreur': ('-DSEL_POS=1 -DTAIL_NS=3000000', None, None),
     'muet': ('-DSEL_POS=-1 -DBOOT_NS=8000000 -DTAIL_NS=3000000', None, None),
     'sans-dna': ('-DSEL_POS=0 -DSIM_DNA_ABSENT=1 -DTAIL_NS=3000000', None, None),
-    'bascule': ('-DSEL_POS=0 -DTAIL_NS=3000000', 'STG', 0x47),
+    'bascule': ('-DSEL_POS=2 -DTAIL_NS=3000000', 'STG', 0x47),
 }
 PAUSE = object()                         # dans la liste des trames : pause (dixièmes de ms)
 
@@ -96,6 +96,12 @@ def frames(sc):
         ('trame pour un autre appareil', req(0, 0x02, dst=mac[:5] + bytes([mac[5] ^ 1]), cookie=10), False),
         ('audio (opcode 0)', BCAST + M + SG + hdr(1, 1, 0x00, 0x00, 11) + bytes(200), False),
     ]
+    if ident == 'S16':
+        f += [('tunnel : version', gw(0x53, 0x01, b'', 20), True),
+              ('tunnel : informations', gw(0x53, 0x10, b'', 21), True),
+              ('tunnel : gain entrée 9', gw(0x53, 0x12, bytes([8, 14]), 22), True),
+              ('tunnel : 48 V entrée 16', gw(0x53, 0x13, b'\x00\x80', 23), True),
+              ('tunnel : état', gw(0x53, 0x11, b'', 26), True)]
     if ident == 'STG':
         f += [('passerelle 0x34 : version', gw(0x34, 1, b'', 20), True),
               ('passerelle 0x33 : informations de carte', gw(0x33, 1, stg_frame(5, []), 21), True),
@@ -313,6 +319,8 @@ def check(d, sc, bench):
                 e = e[:72] + g[72:76] + e[76:]
             if i == len(expect) - 1:         # t1 de l'échange : notre compteur
                 e = e[:40] + g[40:44] + e[44:]
+            if names[i] == 'tunnel : informations':      # octet 26 : convertisseurs présents (matériel)
+                e = e[:48 + 26] + g[48 + 26:48 + 27] + e[48 + 27:]
             ok = e == g
             print('  %-40s %s' % (names[i], 'identique' if ok else 'DIFFERENT'))
             if not ok:
@@ -353,21 +361,22 @@ def check(d, sc, bench):
                     ('console : collision signalée', 'COLLISION' in con),
                     ('console : mise à jour refusée', 'mise a jour refusee (op 02)' in con),
                     ('adresse (registre MAC)', s['mac'] == macs),
-                    ('mode relu par JTAG', mode == (1 if ident == 'STG' else 2)),
+                    ('mode relu par JTAG', mode == (1 if ident == 'S16' else 2)),
                     ('trames reçues', s['rx_good'] == accepted and s['rx_bad'] == 0 and s['rx_lost'] == 0),
                     ('trames émises', s['tx_sent'] == len(got)),
                     ('approprié, esclave en synchronisation', s['dbg'][1] >> 4 & 1 == 1 and s['dbg'][1] >> 8 & 3 == 2),
                     # LED : A connecté en erreur (collision) = vert à cet instant ; B relié mais
                     # rien n'y est reçu = hors réseau, éclat rouge (t < 250 ms)
                     ('LED (registre 0x0F lu par le MCU)', r0f & 0x7ffffff0 == 0 and r0f & 0xf == 0b0010 and 'LED A : connecte, en erreur' in con)]
-            if ident == 'STG':
-                want.append(('console : passerelles, préamplis', 'prop 33' in con and 'prop 34' in con
-                             and 'preamplis :' in con))
+            if ident == 'S16':
+                want.append(('console : tunnel, préamplis', 'prop 53 drapeaux 12' in con and 'preamplis :' in con))
             else:
+                # (« preamplis : », émis au démarrage, est déjà sorti des 1 024 caractères de la console)
+                want.append(('console : passerelles', 'prop 33' in con and 'prop 34' in con))
                 want.append(('sélecteur changé après le choix : ligne seule', 'selecteur change (position 0)' in con
                              and con.count('mode : ') == 1))
         else:
-            msg = {'erreur': 'plage A9-16 : A1-8 = STG 1608, A17-24 = IOX', 'muet': "le MCU n'a pas ecrit 0x0E",
+            msg = {'erreur': 'OUT +8 ou SPLITTER', 'muet': "le MCU n'a pas ecrit 0x0E",
                    'sans-dna': 'Device DNA illisible'}[sc]
             want = [('console : ' + msg, msg in con and 'identite' not in con),
                     ('adresse jamais écrite', s['mac'] == '00:00:00:00:00:00'),

@@ -2,8 +2,8 @@
  * préamplis, sous l'identité choisie au démarrage par la plage de sorties AES50 que le MCU écrit
  * dans 0x0E (docs/developer/firmware-architecture.md).
  *
- *  - mode : A1-8 = STG-1608 (vendeur 14, appareil 2), A17-24 = IOX, A9-16 = erreur ;
- *    figé au démarrage (fw/mode.c) ; rien n'est émis avant ; adresse MAC tirée du Device DNA ;
+ *  - mode : voyants OUT éteints = S16 (vendeur 11, appareil 217, tunnel 0x53), OUT +16 = STG-1608
+ *    (vendeur 14, appareil 2), OUT +8 et SPLITTER = erreur ; figé au démarrage (fw/mode.c) ; rien n'est émis avant ; adresse MAC tirée du Device DNA ;
  *  - LED des ports A et B : motifs calculés toutes les 50 ms (fw/led.c), écrits dans R_LED ;
  *  - VU-mètre de façade : crête de l'entrée choisie en façade (bits 24:18 de 0x0E), toutes les
  *    20 ms (fw/fmeter.c), écrite dans R_FMETER ; les gains réglés en façade restent ignorés ;
@@ -128,7 +128,7 @@ void sg_send_at(const uint8_t *f, unsigned len, unsigned word)
 
 void sg_send(const uint8_t *f, unsigned len) { sg_send_at(f, len, 0); }
 
-static int network(void) { return mode == MODE_STG || mode == MODE_IOX; }
+static int network(void) { return mode == MODE_S16 || mode == MODE_STG; }
 static uint32_t led_next;                                /* prochain calcul des LED (ms) */
 
 /* Mode figé : identité, adresse, présence sur le réseau. */
@@ -139,10 +139,10 @@ static void enter_mode(int m)
 #ifdef IDENTITY_D
     static const uint8_t dmac[6] = ID_D_MAC;
     id = &sg_id_d; memcpy(mac, dmac, 6);
-    m = MODE_IOX;                                        /* « réseau » ; l'identité est celle du D */
+    m = MODE_S16;                                        /* « réseau » ; l'identité est celle du D */
 #else
-    if (m == MODE_STG || m == MODE_IOX) {
-        id = m == MODE_STG ? &sg_id_stg : &sg_id_iox;
+    if (m == MODE_S16 || m == MODE_STG) {
+        id = m == MODE_S16 ? &sg_id_s16 : &sg_id_stg;
         if (!(R_DNA_HI >> 31)) m = MODE_ERR_DNA;
         else mode_mac(mac, id->mac_mode, R_DNA_LO, R_DNA_HI);
     }
@@ -242,7 +242,7 @@ int main(void)
     pre_dirty = 1;
     con_puts("s16-soundgrid, attente du selecteur\n");
 #ifdef IDENTITY_D
-    enter_mode(MODE_IOX);
+    enter_mode(MODE_S16);
 #endif
 
     for (;;) {

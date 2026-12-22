@@ -5,20 +5,20 @@ Un scénario pseudo-aléatoire (contrôleurs, maître d'horloge, esclaves) est j
 FakeD de la référence, qui sert d'oracle, puis sur le banc hôte tests/host/sgtest.c. Toutes les
 trames émises doivent être identiques.
 
-    test_sg.py <banc compilé> D|IOX|STG [graine] [nombre d'actions]
+    test_sg.py <banc compilé> D|S16|STG [graine] [nombre d'actions]
 
 Limites assumées de la comparaison :
  - fréquences 48 et 96 kHz seulement (aux autres, l'oracle arrondit des flottants et peut
    s'écarter d'un échantillon) ;
  - les instants à moins de deux échantillons d'une échéance de l'oracle sont évités ;
- - en identité IOX, l'oracle est paramétré comme le firmware (nom, services, propriété par
-   défaut) et reçoit le service 6 ; la réponse firmware et l'écho de bloc sont vérifiés à part ;
+ - en identité S16, l'oracle est paramétré comme le firmware (nom, services, 16 x 8, aucune propriété
+   hors du tunnel 0x53) ; la réponse firmware et le tunnel sont vérifiés à part (check_s16) ;
  - en identité STG (STG-1608 de la cible S16), de même (nom, 18 x 12, passerelles 0x33 et 0x34) ;
    la réponse firmware et ce qui est propre à la STG sont vérifiés à part (check_stg) ;
- - en identités IOX et STG, l'oracle annonce et applique les limites du bloc audio (voir
+ - en identités S16 et STG, l'oracle annonce et applique les limites du bloc audio (voir
    limited_caps et limited_set_config ci-dessous) ;
- - IOX et STG utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
-   la carte : le mode IOX doit être l'IOX d'avant à l'adresse près.
+ - S16 et STG utilisent l'adresse tirée d'un Device DNA (02:53:<mode>:<CRC-32 du DNA>), comme sur
+   la carte.
  - écart voulu : aucune requête n'est réservée au propriétaire (OWNER_ONLY de la référence vidé).
    Sur la carte, avec deux LV1, celle qui gère l'appareil le commande sans l'avoir pris, et
    l'invitée l'identifie (issue 6). check_non_owner le vérifie à part.
@@ -71,7 +71,7 @@ MASTERS = [bytes.fromhex('001cd1aa0001'), bytes.fromhex('001cd1aa0002')]
 SLAVES = [bytes.fromhex('001cd1bb0001'), bytes.fromhex('001cd1bb0002'), bytes.fromhex('001cd1bb0003')]
 TOKENS = [0x11110001, 0x22220002, 0x33330003, 0x44440004]
 RATES = [48000, 96000]
-IOX_SERVICES = (0, 1, 2, 4, 6, 9, 10, 16)
+SERVICES = (0, 1, 2, 4, 6, 9, 10, 16)
 DNA = 0x1c0ffee12345678
 
 
@@ -257,7 +257,7 @@ FakeD.handle, FakeD.st_set_config, FakeD.become_master, FakeD.master_tick, FakeD
 fake_d.HANDLERS[(fake_d.S_STREAM, 0x1c)] = st_activate
 fake_d.HANDLERS[(fake_d.S_STREAM, 0x1e)] = st_set_config
 
-# Écart volontaire à fake_d (Issue 1) : en identités STG et IOX, stream.get_caps annonce les
+# Écart volontaire à fake_d (Issue 1) : en identités STG et S16, stream.get_caps annonce les
 # limites du bloc audio (4 flux émis, 4 reçus ; 8 à 32 échantillons par paquet, comme le D), et la
 # réponse à set_config donne 0x27 aux flux qu'il ne prendra pas. Taille des paquets : propre à
 # chaque flux, 8, 16 ou 32. Voies : 18 au plus pour les deux premiers flux émis retenus, 8 pour
@@ -318,10 +318,10 @@ class Scenario:
         elif identity == 'STG':
             self.mac = dna_mac(0x47)
             self.dev = FakeD(self.mac, 0.0, log=lambda s: None, inputs=18, outputs=12, name=b'STG 1608 ',
-                             prop_default=1, services=IOX_SERVICES)
+                             prop_default=1, services=SERVICES)
             self.dev.props = {0x34: struct.pack('<I', 1)}
             self.prop_ids = [0x34, 0x33, 0x0a, 0x09, 0x20]
-            # Passerelles de la STG-1608, comme celles de l'IOX : une commande est renvoyée telle
+            # Passerelles de la STG-1608 : une commande est renvoyée telle
             # quelle, une lecture sans donnée rend la version 1. Informations de carte, réglages et
             # niveaux : vérifiés à part (check_stg).
             def gateway1(dev, src, b, now):
@@ -332,23 +332,19 @@ class Scenario:
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
         else:
-            self.mac = dna_mac(0x49)
-            self.dev = FakeD(self.mac, 0.0, log=lambda s: None, inputs=12, outputs=10, name=b'IOX ',
-                             prop_default=2, services=IOX_SERVICES)
-            self.dev.props = {0x0a: struct.pack('<I', 2)}
-            self.prop_ids = [0x0a, 0x09, 0x0c, 0x20, 0x31]
-            # Propriétés de l'IOX : des passerelles, rien n'est mémorisé (une commande est renvoyée
-            # telle quelle, une lecture sans donnée rend la version 2). Les réponses particulières
-            # (informations de carte, niveaux) sont vérifiées à part.
-            def gateway(dev, src, b, now):
+            self.mac = dna_mac(0x36)
+            self.dev = FakeD(self.mac, 0.0, log=lambda s: None, inputs=16, outputs=8, name=b'S16 ', services=SERVICES)
+            self.dev.props = {}
+            self.prop_ids = [0x34, 0x33, 0x0a, 0x09, 0x20]
+            # Hors du tunnel 0x53 (vérifié par check_s16), aucune propriété : réponse vide.
+            def nothing(dev, src, b, now):
                 pid, ln, flags = struct.unpack_from('<IHH', b)
-                data = b[8:8 + ln] if ln else struct.pack('<I', 2)
-                return struct.pack('<IIHH', 0, pid, len(data), flags) + data
-            fake_d.HANDLERS[(2, 0x16)] = gateway
+                return struct.pack('<IIHH', 0, pid, 0, flags)
+            fake_d.HANDLERS[(2, 0x16)] = nothing
             for op in (0x10, 0x11, 0x12):
                 fake_d.HANDLERS[(6, op)] = fake_d.const(struct.pack('<I', 0))
         if identity != 'D':
-            self.dev.caps = limited_caps(*((18, 12) if identity == 'STG' else (12, 10)))
+            self.dev.caps = limited_caps(*((18, 12) if identity == 'STG' else (16, 8)))
             fake_d.HANDLERS[(1, 0x1e)] = limited_set_config
         self.dev.clock.local = (0.0, self.rnd.getrandbits(32))
         self.ms = 10
@@ -405,7 +401,7 @@ class Scenario:
             dst, p, vlan = f[0], f[1], (f[2] if len(f) > 2 else None)
             tag = b'\x81\x00' + struct.pack('>H', vlan) if vlan is not None else b''
             lines.append('F ' + (dst + self.mac + tag + b'\x89\x08' + p).hex())
-        # La réponse firmware de l'IOX et de la STG n'est pas celle de l'oracle : vérifiée à part.
+        # La réponse firmware du S16 et de la STG n'est pas celle de l'oracle : vérifiée à part.
         skip = self.identity != 'D' and req is not None and req[6:11] == bytes([4, 0, 0x68, 0, 1]) and out
         self.skipped_fw += bool(skip)
         self.cmds.append(cmd)
@@ -437,7 +433,7 @@ class Scenario:
         pid, r = self.rnd.choice(self.prop_ids), self.rnd.random()
         if r < 0.5:
             body = struct.pack('<IHH', pid, 0, 0)
-        elif r < 0.8 or self.identity != 'D':       # écriture (l'écho de bloc de l'IOX est vérifié à part)
+        elif r < 0.8 or self.identity != 'D':       # écriture (tunnel et passerelles vérifiés à part)
             data = self.rnd.randbytes(self.rnd.choice([4, 4, 8, 20]))
             body = struct.pack('<IHH', pid, len(data), 8 | self.rnd.choice([0, 1])) + data
         else:                                       # lecture avec une longueur : la donnée n'est pas prise
@@ -555,45 +551,62 @@ def describe(line):
                                                            f[o + 6], f[o + 10], f[o + 11], f[o + 22:].hex())
 
 
-def check_iox(bench, mac):
-    """Ce qui distingue l'IOX de l'oracle : réponse firmware et écho d'un bloc de propriété."""
-    fw = (mac + C1 + b'\x89\x08' + header(3, 4, 0x68, 0x01, 0x02)).hex()
-    block = bytes(range(20))
-    prop = (mac + C1 + b'\x89\x08' + header(3, 2, 0x66, 0x16, 0x02) + struct.pack('<IHH', 0x09, 20, 0) + block).hex()
-    card = bytes.fromhex('0301020002000200020002000200020002000201')      # relevée face à LV1 le 2026-12-14
-    info = (mac + C1 + b'\x89\x08' + header(3, 2, 0x66, 0x16, 0x02) + struct.pack('<IHH', 0x09, 20, 1) + card).hex()
-    # Réglages relevés face à LV1 (48 V masque nul, gain voie 0) : la réponse doit être la trame même.
-    sets = [bytes.fromhex(x) for x in ('0340020002000200020002000200020002000240', '034502000228020002000200020002000200026d')]
-    meters = (mac + C1 + b'\x89\x08' + header(3, 2, 0x66, 0x16, 0x02) + struct.pack('<IHH', 0x0a, 16, 4) + bytes(16)).hex()
-    setc = [(mac + C1 + b'\x89\x08' + header(3, 2, 0x66, 0x16, 0x02) + struct.pack('<IHH', 0x09, 20, 1) + x).hex() for x in sets]
-    # Rejet vu face à LV1 : après une commande 0x0a sous-commande 8 (valeur 1), la lecture de la
-    # version (sous-commande 1, sans donnée) doit toujours rendre 2.
-    def prop_req(pid, sub, data):
-        return (mac + C1 + b'\x89\x08' + header(3, 2, 0x66, 0x16, 0x02) + struct.pack('<IHH', pid, len(data), sub) + data).hex()
-    ver = ['H 0 6 ' + prop_req(0x0a, 8, struct.pack('<I', 1)), 'H 0 7 ' + prop_req(0x0a, 1, b'')]
-    got = run_bench(bench, ['H 0 1 ' + fw, 'H 0 2 ' + prop, 'H 0 3 ' + info, 'H 0 4 ' + meters] + ['H 0 5 ' + x for x in setc] + ver,
-                    ('IOX', mac.hex()))
-    v8, v1 = (bytes.fromhex(got[-2 + i][0][2:])[36:] for i in range(2))
-    ok6 = v8 == struct.pack('<IIHHI', 0, 0x0a, 4, 8, 1) and v1 == struct.pack('<IIHHI', 0, 0x0a, 4, 1, 2)
-    m = bytes.fromhex(got[3][0][2:])[36:]
-    ok4 = m == struct.pack('<IIHH', 0, 0x0a, 512, 4) + bytes(512)
-    ok5 = all(bytes.fromhex(got[4 + i][0][2:])[36 + 12:] == x for i, x in enumerate(sets))
-    r = bytes.fromhex(got[2][0][2:])[36 + 12:]
-    # Ce que le module IOX vérifie et lit (send_req_card_info_through_tunnel) : premier mot non nul,
-    # somme des octets impairs, version de protocole du micro-contrôleur = 1.
-    ok3 = len(r) == 20 and r[:4] != bytes(4) and sum(r[1:19:2]) & 0xFF == r[19] and r[17] == 1 \
-        and r[0::2] == card[0::2] and (r[15], r[13], r[11]) == (1, 1, 8)
-    f = bytes.fromhex(got[0][0][2:])[36:]
+def check_s16(bench, mac):
+    """Ce qui distingue le S16 de l'oracle, d'après docs/protocols/soundgrid/s16-tunnel.md (valeurs et
+    modèle écrits ici, pas repris du firmware) : réponse firmware (vendeur 11, appareil 217, version
+    1.1.1), capacités 16 x 8, nom de présence, plus aucune passerelle de la STG, tunnel 0x53 sur une
+    suite de réglages tirés au hasard, octets reçus par les préamplis, mise à jour refusée."""
+    rnd = random.Random(16)
+    q = lambda svc, op, body=b'': (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
+    prop = lambda pid, sub, data=b'': q(2, 0x16, struct.pack('<IHH', pid, len(data), sub) + data)
+    steps, ph = [1] * 16, 0
+    state = lambda: bytes(steps) + struct.pack('<H', ph) + bytes(6)
+    info = b'S16\0' + struct.pack('<HH', 1, 0) + bytes([1, 1, 1, 0]) + struct.pack('<Q', DNA) + bytes([16, 8, 0, 19, 0xff, 0xff, 1]) + bytes(5)
+    level = lambda k: int(8388608.0 * 10 ** (-6.0 * (k + 1) / 20.0))       # crêtes de référence du banc (sgtest.c)
+    chan = lambda i: i if i < 16 else i - 8                                # sorties : voies 8 à 15 du banc
+    meters = bytes(16) + b''.join(struct.pack('<I', level(chan(i))) for i in range(24))
+    meters += bytes(512 - len(meters))
+    reqs = [(0x01, b''), (0x10, b''), (0x11, b''), (0x04, bytes(16)), (0x06, bytes(range(1, 25))), (0x07, b'\x01'),
+            (0x12, bytes([0, 19, 15, 0, 3, 25, 16, 4, 5])),     # pas hors bornes, voie 17 ignorée, octet seul
+            (0x13, b'\x01\x80'), (0x12, bytes([15, 7])), (0x13, b'\xff'), (0x13, b''), (0x12, b''), (0x11, b'')]
+    for _ in range(60):
+        sub = rnd.choice([0x11, 0x12, 0x12, 0x13])
+        tx = b''.join(bytes([rnd.randrange(18), rnd.randrange(24)]) for _ in range(rnd.choice([1, 2, 16]))) if sub == 0x12 \
+            else rnd.randbytes(2) if sub == 0x13 else b''
+        reqs.append((sub, tx))
+    want = []
+    for sub, tx in reqs:
+        if sub == 0x12:
+            for c, p in zip(tx[::2], tx[1::2]):
+                if c < 16:
+                    steps[c] = min(p, 19)
+        if sub == 0x13 and len(tx) >= 2:
+            ph = struct.unpack('<H', tx)[0]
+        d = {1: struct.pack('<I', 1), 4: meters, 6: tx, 7: b'', 0x10: info}.get(sub)
+        want.append((state() if d is None else d, bytes(s | (ph >> i & 1) << 7 for i, s in enumerate(steps))))
+    others = [(0x33, 1), (0x34, 1), (0x34, 4), (0x0a, 1)]
+    cmds = [q(4, 0x01), q(1, 0x10), (BCAST + C1 + b'\x89\x08' + header(3, 0, 0x64, 0x06, 0x02)).hex()] + \
+        [prop(p, f) for p, f in others] + [prop(0x53, sub, tx) for sub, tx in reqs]
+    got = run_bench(bench, ['H 0 %d %s' % (i, c) for i, c in enumerate(cmds)], ('S16', mac.hex()),
+                    env={'SGTEST_PREAMP': '1', 'SGTEST_METERS': '1', 'SGTEST_DNA': '%x' % DNA})
+    body = [bytes.fromhex(g[0][2:])[36:] if g and g[0].startswith('F') else b'' for g in got]
+    pre = [bytes.fromhex(next(x for x in g if x.startswith('P '))[2:]) for g in got]
+    f = body[0]
     words = struct.unpack_from('<9H', f, 12)
-    ok = f[:4] == b'\0' * 4 and f[8:12] == bytes([17, 26, 26, 0]) and words[2:4] == (2, 8) and words[6:8] == (2, 8) \
+    ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 217, 0xabcd, 2, 11, 217, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
-    p = bytes.fromhex(got[1][0][2:])[36:]
-    ok2 = p == struct.pack('<IIHH', 0, 0x09, 20, 0) + block
-    print('IOX : réponse firmware %s (vendeur %d, appareil %d), écho de bloc %s, informations de carte %s' % (
-        'conforme' if ok else 'FAUSSE', words[2], words[3], 'conforme' if ok2 else 'FAUX', 'conformes' if ok3 else 'FAUSSES'))
-    print('IOX : niveaux %s, réglages renvoyés tels quels %s' % ('conformes' if ok4 else 'FAUX', 'oui' if ok5 else 'NON'))
-    print('IOX : version de la passerelle après une commande %s' % ('conforme' if ok6 else 'FAUSSE'))
-    return ok and ok2 and ok3 and ok4 and ok5 and ok6 and check_reflash(bench, 'IOX', mac)
+    c = body[1]
+    ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and \
+        all(struct.unpack_from('<IIHHHH', c, 36 + 16 * i)[2:] == (0, 8, 0, 16) for i in range(struct.unpack_from('<H', c, 34)[0]))
+    ok3 = body[2][8:16] == struct.pack('<I', 4) + b'S16 '
+    ok4 = all(b == struct.pack('<IIHH', 0, p, 0, fl) for b, (p, fl) in zip(body[3:7], others))
+    bad = [(sub, tx.hex(), b.hex()) for (sub, tx), b, p, (d, pw) in zip(reqs, body[7:], pre[7:], want)
+           if b != struct.pack('<IIHH', 0, 0x53, len(d), sub) + d or p != pw]
+    print('S16 : réponse firmware %s (vendeur %d, appareil %d, version 1.%d.%d), capacités 16 x 8 %s, nom de présence %s, '
+          'passerelles de la STG absentes %s' % ('conforme' if ok1 else 'FAUSSE', words[2], words[3], f[8], f[9],
+                                                 'conformes' if ok2 else 'FAUSSES', 'conforme' if ok3 else 'FAUX', 'oui' if ok4 else 'NON'))
+    print('S16 : tunnel 0x53, %d requêtes, réponses et préamplis : %s' % (len(reqs), 'conformes' if not bad else 'FAUX %s' % (bad[0],)))
+    return ok1 and ok2 and ok3 and ok4 and not bad and check_reflash(bench, 'S16', mac)
 
 
 def check_non_owner(bench, identity, mac):
@@ -813,7 +826,7 @@ def main():
             for x in exp: print('  attendu : ' + describe(x))
             for x in g:   print('  obtenu  : ' + describe(x))
             sys.exit(1)
-    ok = check_iox(bench, s.mac) if identity == 'IOX' else check_stg(bench, s.mac) if identity == 'STG' else True
+    ok = check_s16(bench, s.mac) if identity == 'S16' else check_stg(bench, s.mac) if identity == 'STG' else True
     ok = check_non_owner(bench, identity, s.mac) and ok
     if identity != 'D' and MAX_TX >= 2 and MAX_RX >= 2:
         ok = check_wide_streams(bench, identity, s.mac) and ok

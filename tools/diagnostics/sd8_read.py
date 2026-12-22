@@ -95,7 +95,7 @@ def show(s):
         print(f"  heartbeat {d[0] & 0xFFFF} (x 0.256 s); claimed by a controller: {yn(d[1] >> 4 & 1)}; "
               f"clock {CLOCK_STATE.get(d[1] >> 8 & 3, '?')}{', MASTER' if d[1] >> 12 & 1 else ''}; "
               f"configuration running: {yn(d[1] >> 13 & 1)} (token {d[3]:08x})")
-        modes = ['waiting for the selector', 'SD8 (A1-8)', 'IOX (A17-24)', 'ERROR selector (A9-16)', 'ERROR controller silent',
+        modes = ['waiting for the selector', 'SD8, or S16 on a S16 (A1-8)', 'IOX, or STG-1608 on a S16 (A17-24)', 'ERROR selector (A9-16)', 'ERROR controller silent',
                  'ERROR Device DNA unreadable', '?', '?']
         print(f"  mode: {modes[d[1] >> 14 & 7]}; frames handled {d[2] >> 16}, sent {d[2] & 0xFFFF}, "
               f"unknown requests {d[1] >> 17}")
