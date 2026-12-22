@@ -101,8 +101,10 @@ rejected by LV1 as incompatible.
 and the picture converter. The module and the panel are copies, as
 [adding a stagebox](../../developer/adding-a-stagebox.md#sharing-code) asks while only one of them works on hardware.
 
-One deliberate difference in `driver.c`: a setting that arrives while another one is being sent is kept. The SD8 module
-replaces it with the reply of the stagebox, which is older, and the setting is lost. `tests/s16/host_harness.c` checks it.
+Two deliberate differences in `driver.c`, both checked by `tests/s16/host_harness.c`. A reply of the stagebox never
+replaces a channel that was set since the last request, so no setting is lost. And without a preset, nothing is sent
+until the state of the stagebox was read, again and again if it does not answer: setting one channel while the
+stagebox connects leaves the gain and the 48 V of the others alone.
 
 ## Try it in LV1
 

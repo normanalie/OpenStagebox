@@ -7,7 +7,7 @@
 > written against it.
 
 The S16 module uses the [SD8 tunnel](sd8-tunnel.md): same property, same transport, same sub-commands, same attachment
-sequence. This page lists only what differs. Driver side:
+sequence, except that without a preset the driver sends nothing before it has read `0x11`. This page lists only what differs. Driver side:
 [`devices/s16/driver.c`](../../../drivers/waves-lv1/devices/s16/driver.c). Reference device:
 [`tests/s16/host_harness.c`](../../../drivers/waves-lv1/tests/s16/host_harness.c).
 

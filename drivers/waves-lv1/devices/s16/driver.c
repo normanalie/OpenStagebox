@@ -105,7 +105,9 @@ struct appareil {
     /* réglages voulus (LV1, préréglage, panneau) ; pas = (dB + 2,5) / 2,5 */
     int pas[S16_NIN], fantome;
     int a_envoyer, a_notifier, a_identifier, ident_voulue, identifie, prereglage_recu;
-    /* état relu */
+    /* voies réglées depuis le dernier envoi : une réponse du S16, plus ancienne, ne les remplace pas */
+    int gain_neuf, fantome_neuf;
+    /* état relu ; rien n'est envoyé avant lui, sauf un préréglage complet */
     int etat_lu;
     float niveau[S16_NIN + S16_NOUT];
     int niveaux_valides;
@@ -214,6 +216,7 @@ static u64 io_up(void *s, const void *info)
     AcquireSRWLockExclusive(&verrou);
     a->en_ligne = 1;
     a->en_ligne_traite = 0;
+    a->etat_lu = 0;
     ReleaseSRWLockExclusive(&verrou);
     ecrire("appareil %d en ligne", a->id);
     SetEvent(evt_travail);
@@ -271,6 +274,7 @@ static u64 io_set_chunk(void *s, const char *y)
     }
     a->prereglage_recu = 1;
     a->a_envoyer = a->a_notifier = 1;
+    a->gain_neuf = a->fantome_neuf = (1 << S16_NIN) - 1;
     ReleaseSRWLockExclusive(&verrou);
     ecrire("appareil %d : préréglage reçu", a->id);
     SetEvent(evt_travail);
@@ -407,6 +411,7 @@ static u64 io_usine(void *s)
     for (int i = 0; i < S16_NIN; i++) a->pas[i] = db_pas(0);
     a->fantome = 0;
     a->a_envoyer = a->a_notifier = 1;
+    a->gain_neuf = a->fantome_neuf = (1 << S16_NIN) - 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
     return 1;
@@ -506,6 +511,7 @@ static u64 g_regler(void *s, uint32_t v, double db)
     if (v >= S16_NIN) return 0;
     AcquireSRWLockExclusive(&verrou);
     a->pas[v] = db_pas(db);
+    a->gain_neuf |= 1 << v;
     a->a_envoyer = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
@@ -524,6 +530,7 @@ static u64 g_fantome(void *s, uint32_t v, uint32_t on)
     AcquireSRWLockExclusive(&verrou);
     if (on & 0xff) a->fantome |= 1 << v;
     else a->fantome &= ~(1 << v);
+    a->fantome_neuf |= 1 << v;
     a->a_envoyer = 1;
     ReleaseSRWLockExclusive(&verrou);
     SetEvent(evt_travail);
@@ -622,10 +629,9 @@ typedef struct {
 static void appliquer_etat(appareil *a, const uint8_t *rx)
 {
     AcquireSRWLockExclusive(&verrou);
-    if (!a->a_envoyer) {   /* un réglage arrivé pendant l'échange est plus récent que cette réponse */
-        for (int i = 0; i < S16_NIN; i++) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
-        a->fantome = rx[16] | rx[17] << 8;
-    }
+    for (int i = 0; i < S16_NIN; i++)
+        if (!(a->gain_neuf >> i & 1)) a->pas[i] = rx[i] > PAS_MAX ? PAS_MAX : rx[i];
+    a->fantome = (a->fantome & a->fantome_neuf) | ((rx[16] | rx[17] << 8) & ~a->fantome_neuf);
     a->etat_lu = 1;
     ReleaseSRWLockExclusive(&verrou);
 }
@@ -633,7 +639,7 @@ static void appliquer_etat(appareil *a, const uint8_t *rx)
 static void travailler(appareil *a, int panneau)
 {
     instantane c;
-    int premier, envoyer, notifier, identifier, ident = 0;
+    int premier, lire, envoyer, notifier, identifier, ident = 0;
     AcquireSRWLockExclusive(&verrou);
     if (!a->utilise) {
         ReleaseSRWLockExclusive(&verrou);
@@ -645,8 +651,9 @@ static void travailler(appareil *a, int panneau)
     c.pret = a->en_ligne && a->mac_connue && a->commun;
     premier = c.pret && !a->en_ligne_traite;
     if (premier) a->en_ligne_traite = 1;
-    envoyer = c.pret && (a->a_envoyer || (premier && a->prereglage_recu));
-    if (envoyer) a->a_envoyer = 0;
+    lire = c.pret && !a->etat_lu && !a->prereglage_recu;   /* recommencé tant que le S16 ne répond pas */
+    envoyer = c.pret && !lire && (a->a_envoyer || (premier && a->prereglage_recu));
+    if (envoyer) a->a_envoyer = a->gain_neuf = a->fantome_neuf = 0;
     notifier = a->a_notifier;
     a->a_notifier = 0;
     identifier = c.pret && a->a_identifier;
@@ -672,13 +679,15 @@ static void travailler(appareil *a, int panneau)
                    rx[4] | rx[5] << 8, rx[8], rx[9], rx[10], rx[11], rx[20], rx[21]);
         else
             ecrire("!! appareil %d : pas de réponse aux informations", a->id);
-        if (!envoyer) {     /* aucun préréglage : l'état de la carte fait foi */
-            if (tunnel(c.commun, c.mac, T_ETAT, NULL, 0, rx, ETAT_LG, 200)) {
-                appliquer_etat(a, rx);
-                memcpy(c.pas, a->pas, sizeof c.pas);
-                c.fantome = a->fantome;
-            }
-        }
+        notifier |= !lire;
+    }
+    if (lire && tunnel(c.commun, c.mac, T_ETAT, NULL, 0, rx, ETAT_LG, 200)) {   /* l'état de la carte fait foi */
+        appliquer_etat(a, rx);
+        AcquireSRWLockShared(&verrou);
+        memcpy(c.pas, a->pas, sizeof c.pas);
+        c.fantome = a->fantome;
+        if (a->a_envoyer) SetEvent(evt_travail);
+        ReleaseSRWLockShared(&verrou);
         notifier = 1;
     }
     if (envoyer) {
@@ -759,10 +768,12 @@ static void demander(int id, int voie, double db, int fantome, int ident)
     AcquireSRWLockExclusive(&verrou);
     if (id >= 0 && id < S16_MAX_APPAREILS && apps[id].utilise) {
         appareil *a = &apps[id];
-        if (voie >= 0 && voie < S16_NIN && fantome < 0) a->pas[voie] = db_pas(db), a->a_envoyer = a->a_notifier = 1;
+        if (voie >= 0 && voie < S16_NIN && fantome < 0)
+            a->pas[voie] = db_pas(db), a->gain_neuf |= 1 << voie, a->a_envoyer = a->a_notifier = 1;
         if (voie >= 0 && voie < S16_NIN && fantome >= 0) {
             if (fantome) a->fantome |= 1 << voie;
             else a->fantome &= ~(1 << voie);
+            a->fantome_neuf |= 1 << voie;
             a->a_envoyer = a->a_notifier = 1;
         }
         if (ident >= 0) a->ident_voulue = ident, a->a_identifier = 1;

@@ -22,6 +22,8 @@ static int echecs;
 
 static uint8_t sim_pas[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 static uint32_t sim_fantome;
+static int etat_muet;               /* lectures d'état à laisser sans réponse */
+static void (*pendant_etat)(void);   /* appelé pendant une lecture d'état */
 static void (*pendant_gain)(void);   /* appelé pendant une commande de gain (réglage concurrent) */
 static int n_tunnel[256];
 
@@ -55,7 +57,11 @@ static u64 sim_tunnel(void *self, const uint8_t *mac, uint32_t proto, uint32_t s
         memcpy(rx, b, nrx < 32 ? nrx : 32);
         return 1;
     }
-    case 0x11: etat(rx, nrx); return 1;
+    case 0x11:
+        if (etat_muet) { etat_muet--; return 0; }
+        etat(rx, nrx);
+        if (pendant_etat) pendant_etat();
+        return 1;
     case 0x12:
         for (uint32_t i = 0; i + 1 < ntx; i += 2)
             if (tx[i] < 16) sim_pas[tx[i]] = tx[i + 1] > 19 ? 19 : tx[i + 1];
@@ -114,6 +120,40 @@ static void regler_pendant(void)
 {
     pendant_gain = NULL;
     ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 11, 30.0);
+}
+
+static void regler_pendant_etat(void)
+{
+    pendant_etat = NULL;
+    ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 6, 30.0);
+    ((f2)APPEL(g_concurrent, 8))(g_concurrent, 7, 1);
+}
+
+/* S16 déjà réglé (10 dB partout, 48 V sur 1 à 4), aucun préréglage : un réglage fait avant la
+ * connexion, pendant la première lecture, ou malgré une lecture ratée ne change que sa voie. */
+static void essai_attachement(void *m, int cas)
+{
+    static const char *const nom[] = {"avant la connexion", "pendant la première lecture", "première lecture sans réponse"};
+    static const uint8_t mac[6] = {2, 0x53, 0x36, 0, 0, 2}, fw[16] = {1, 1, 1, 1};
+    void *io = (void *)((f2)APPEL(m, 3))(m, 11, 217);
+    void *g = (void *)((f1)APPEL(io, 34))(io, (u64)"WavesIOBoxGain");
+    for (int i = 0; i < 16; i++) sim_pas[i] = 5;
+    sim_fantome = 0x000f;
+    ((f1)APPEL(g, 25))(g, (u64)t_gain_hote);
+    ((f1)APPEL(io, 14))(io, (u64)mac);
+    ((f1)APPEL(io, 6))(io, (u64)t_commun);
+    g_concurrent = g;
+    if (cas == 1) pendant_etat = regler_pendant_etat;
+    else regler_pendant_etat();
+    etat_muet = cas == 2;
+    ((f1)APPEL(io, 10))(io, (u64)fw);
+    Sleep(2500);
+    int autres = 1;
+    for (int i = 0; i < 16; i++) autres &= i == 6 || sim_pas[i] == 5;
+    VERIF(autres && sim_pas[6] == 13 && sim_fantome == 0x008f, "réglage %s : lui seul change (voie 1 pas %u, voie 7 pas %u, 48 V %04x)",
+          nom[cas], sim_pas[0], sim_pas[6], sim_fantome);
+    ((f0)APPEL(io, 11))(io);
+    ((f0)APPEL(io, 0))(io);
 }
 
 int main(int argc, char **argv)
@@ -224,6 +264,7 @@ int main(int argc, char **argv)
     ((f0)APPEL(gain, 0))(gain);
     ((f0)APPEL(aff, 0))(aff);
     ((f0)APPEL(io, 0))(io);
+    for (int cas = 0; cas < 3; cas++) essai_attachement(m, cas);
     printf("%s : %d échec(s)\n", echecs ? "ÉCHEC" : "RÉUSSI", echecs);
     return echecs ? 1 : 0;
 }
