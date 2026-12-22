@@ -28,6 +28,8 @@ NAMES = {"Makefile", "LICENSE", ".gitignore", ".gitattributes", "NOTICE"}
 PICTURES = {*(f"manager/resources/assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png")),
             # Behringer SD8 front panel picture: owner's decision of 2026-12-18 (AGENTS.md, rule 1).
             *(f"drivers/waves-lv1/assets/{n}" for n in ("sd8_face.png", "sd8_icon.png")),
+            # Behringer S16 front panel picture: owner's decision of 2026-12-22 (AGENTS.md, rule 1).
+            *(f"drivers/waves-lv1/assets/{n}" for n in ("s16_face.png", "s16_icon.png")),
             # screenshots of the Manager for the installation guide (they show the same SD8 picture)
             *(f"docs/user/images/manager/{n}.png" for n in ("home-empty", "home", "confirm", "progress", "result",
                                                             "confirmed", "driver", "factory-ready"))}

@@ -8,7 +8,7 @@ installed LV1. Independent project, not affiliated with Waves Audio or Music Tri
 |---|---|
 | `devices/sd8/` | module (`driver.c`) and panel (`panel.c`) |
 | `devices/s16/` | the same for the S16, see [below](#s16-control) |
-| `assets/` | Behringer SD8 front panel picture and inventory icon, `png_to_bmp.py`; `neutral_face.py`, drawing used when no S16 picture is given |
+| `assets/` | Behringer SD8 and S16 front panel pictures and inventory icons, `png_to_bmp.py` |
 | `bundle/` | bundle generator and stand-alone installer |
 | `tests/` | `host_harness.c` (imitates LV1 and an SD8), `render_panel.c` (draws the panel); `tests/s16/`, the same for the S16 |
 
@@ -36,12 +36,12 @@ Module for the Behringer S16: 16 inputs (gain -2.5 to 45 dB in 2.5 dB steps, 48 
 with the interface rules of the SD8 panel. The SD8 module and its files are unchanged.
 
 ```bash
-make -C drivers/waves-lv1 s16                                          # neutral drawing, for tests
-make -C drivers/waves-lv1 s16 FACE_S16=/path/face.png ICON_S16=/path/icon.png
+make -C drivers/waves-lv1 s16
 ```
 
-`FACE_S16` is a picture of the front panel, 1600 x 426 pixels (0.8 of 2000 x 533, the coordinates of
-`devices/s16/panel.c`), and `ICON_S16` a picture 256 pixels wide. This repository contains neither. Output:
+The panel is the Behringer S16 front panel picture, `assets/s16_face.png`, 1600 x 426 pixels (0.8 of 2000 x 533, the
+coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture 256 pixels wide. The panel tags
+"SoundGrid" over "AES50" and draws off the lamps that are lit on the picture. Output:
 `build/s16/bundle/S16 Control.bundle`, `S16ControlSetup.exe` and the two test programs.
 
 | Item | Status |

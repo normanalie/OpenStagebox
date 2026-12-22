@@ -2,6 +2,11 @@
 
 Versions of the three components are independent. Dates are build dates.
 
+## Unreleased
+
+- LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Never loaded by LV1, and no
+  S16 firmware can use it yet.
+
 ## 2026-12-18: first public structure
 
 - Licence: PolyForm Noncommercial 1.0.0 for the whole project. WavesProtocol keeps its MIT licence.

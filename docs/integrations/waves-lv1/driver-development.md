@@ -11,6 +11,7 @@ Windows computer is needed to run the tests, and a licensed LV1 to try the resul
 | `devices/sd8/panel.c` | control panel: Win32 and GDI, touch and mouse |
 | `devices/sd8/sd8.h` | interface between the two |
 | `assets/sd8_face.png`, `assets/sd8_icon.png` | Behringer SD8 front panel picture and inventory icon |
+| `assets/s16_face.png`, `assets/s16_icon.png` | the same for the [S16](#s16) |
 | `assets/png_to_bmp.py` | turns the picture into the BMP the DLL includes |
 | `bundle/make_bundle.py` | creates the bundle and the installer payload |
 | `bundle/setup.c` | stand-alone console installer |

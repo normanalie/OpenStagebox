@@ -5,9 +5,7 @@
 #   make bundle     build/bundle/SD8 Control.bundle, what the Manager embeds
 #   make setup      build/SD8ControlSetup.exe, small stand-alone installer for driver development
 #   make tests      build/host_harness.exe and build/render_panel.exe, to run on Windows
-#   make s16        the same for the S16, in build/s16/. FACE_S16=picture.png (1600 x 426) and
-#                   ICON_S16=icon.png (256 wide) give its pictures; without them, a neutral drawing
-#                   and no icon
+#   make s16        the same for the S16, in build/s16/
 CC := x86_64-w64-mingw32-gcc
 CFLAGS := -O2 -Wall -Wextra -Werror -std=c11
 B ?= build
@@ -28,8 +26,6 @@ ICON_PNG ?= assets/sd8_icon.png
 
 # S16. Its module has another load address than the SD8 one: LV1 loads both.
 S16 := $(B)/s16
-FACE_S16 ?=
-ICON_S16 ?=
 IMAGE_BASE_S16 := 0x25b360000
 
 all: bundle setup tests
@@ -63,21 +59,17 @@ $(B)/render_panel.exe: tests/render_panel.c $(DEV)/panel.c $(DEV)/sd8.h $(FACE_B
 # -- S16 --
 s16: $(S16)/s16_paquet.bin $(S16)/S16ControlSetup.exe $(S16)/host_harness.exe $(S16)/render_panel.exe
 
-# Rebuilt each time the choice of picture changes.
-$(S16)/s16_face.bmp: assets/png_to_bmp.py assets/neutral_face.py $(FACE_S16) $(S16)/pictures.txt
-	$(PYTHON) $(if $(FACE_S16),assets/png_to_bmp.py "$(FACE_S16)",assets/neutral_face.py) $@
-
-$(S16)/pictures.txt: FORCE | $(S16)
-	@echo '$(FACE_S16) $(ICON_S16)' | cmp -s - $@ || echo '$(FACE_S16) $(ICON_S16)' > $@
+$(S16)/s16_face.bmp: assets/png_to_bmp.py assets/s16_face.png | $(S16)
+	$(PYTHON) $^ $@
 
 $(S16)/s16_natif.dll: devices/s16/driver.c devices/s16/panel.c devices/s16/s16.h $(S16)/s16_face.bmp
 	$(CC) $(CFLAGS) -DIMAGE_BMP='"$(S16)/s16_face.bmp"' -shared -static-libgcc -s \
 	  -Wl,--image-base,$(IMAGE_BASE_S16) \
 	  -o $@ devices/s16/driver.c devices/s16/panel.c -lgdi32 -luser32 -lmsimg32
 
-$(S16)/s16_paquet.bin: bundle/make_bundle.py $(S16)/s16_natif.dll $(ICON_S16)
+$(S16)/s16_paquet.bin: bundle/make_bundle.py $(S16)/s16_natif.dll assets/s16_icon.png
 	rm -rf "$(S16)/bundle"
-	$(PYTHON) bundle/make_bundle.py --appareil s16 --dll $(S16)/s16_natif.dll $(if $(ICON_S16),--icone "$(ICON_S16)") --sortie $(S16)
+	$(PYTHON) bundle/make_bundle.py --appareil s16 --dll $(S16)/s16_natif.dll --icone assets/s16_icon.png --sortie $(S16)
 
 $(S16)/S16ControlSetup.exe: bundle/setup.c $(S16)/s16_paquet.bin
 	$(CC) $(CFLAGS) -Wno-format-truncation -DNOM='"S16"' -DJOURNAL='"s16"' -DPAQUET='"$(S16)/s16_paquet.bin"' -o $@ $<
@@ -95,5 +87,4 @@ $(B) $(S16):
 clean:
 	rm -rf $(B)
 
-FORCE:
-.PHONY: all bundle setup tests s16 clean FORCE
+.PHONY: all bundle setup tests s16 clean
