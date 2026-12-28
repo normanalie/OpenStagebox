@@ -18,8 +18,34 @@ flowchart LR
 
 The 16 MHz domain does not depend on the DCM. The converter domain runs at 22.5792 or 24.576 MHz (512 x Fs).
 
-Receive data is sampled at one of four instants per RMII bit (`RXPHASE`, default 3). All four worked on the tested
-unit (**Verified**). Margin on other units is **Unknown**.
+## RMII timing on port A
+
+The FPGA makes the 50 MHz clock of the Ethernet PHY (LAN8720A) and samples what the PHY sends back. The FPGA tools do not
+see this loop: "all constraints were met" says nothing about it.
+
+Images up to firmware 1.1.1 have two weaknesses. The flip-flop of the clock was placed anywhere, because `KEEP` made ISE
+ignore `IOB = TRUE`; and the inputs were sampled 15 ns after the internal clock edge, not 5 ns as the comments said. No
+fault from this was seen on the SD8, and an early test gateware received 300,000 frames without error at each of the
+four instants (**Verified** on one unit, for that build only). On a Behringer S16, whose target had the same
+logic, one image with another placement received up to 7 damaged frames per second; the corrected one received none in 10
+minutes (**Verified** on one S16).
+
+| Point | Now |
+|---|---|
+| Clocks to both PHYs, `txen`, `txd` | `IOB = FORCE`: in the I/O block, or the build stops |
+| Sampling instant, inside the FPGA | 5 ns (`RXPHASE = 1`, [`rmii_rx.v`](../../../../firmware/targets/sd8/rtl/eth/rmii_rx.v)) |
+| Input delay of `rxd`, `crs_dv` | 1 instead of automatic |
+| Check of each build | [`check_rmii.py`](../../../../toolchains/xilinx-ise/check_rmii.py): margins for the slowest and fastest FPGA |
+
+The margins come from the ISE delays of the SD8 image itself and the LAN8720A data sheet, table 5.10: outputs valid 14 ns at
+the latest after the clock edge and held for 3 ns; inputs needed 4 ns before the edge and 1.5 ns after. The board traces, 0
+to 0.5 ns for both together, are **estimated**, not measured. No SD8 has run this logic yet (**Pending**).
+
+JTAG register 0, normally `0x3`, changes the instant for a test; the change is lost at power-off. Keep bits 1:0 at 3.
+
+| Register 0 | `0x000003` | `0x100003` | `0x200003` | `0x300003` |
+|---|---|---|---|---|
+| Instant | 5 ns, normal | 10 ns | 15 ns, the former one | 0 ns |
 
 ## Word clock and PLL
 

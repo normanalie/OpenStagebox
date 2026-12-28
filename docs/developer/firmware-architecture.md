@@ -148,17 +148,18 @@ always overrides the firmware, because the preamplifier mailbox depends on it.
 
 ## Resources and timing
 
-ISE 14.7, XC3S1400A-4, dual-identity image, version 1.1.2 (build ae7e00f, not tried on hardware):
+ISE 14.7, XC3S1400A-4, dual-identity image, version 1.1.2 (build ba6783a, not tried on hardware):
 
 | Resource | Use |
 |---|---|
-| Slices | 6,138 of 11,264 (54 %) |
-| LUTs | 8,967 (39 %) |
+| Slices | 6,139 of 11,264 (54 %) |
+| LUTs | 8,972 (39 %) |
 | Block RAMs | 30 of 32 |
 | Program | 20,094 of 20,480 bytes |
-| Slack, 100 MHz | 0.060 ns, constraints met |
-| Slack, converter domain (50 MHz constraint) | 6.0 ns |
-| Image | 592,792 bytes, 290 pages; see [Flash memory](../hardware/behringer/sd8/flash-memory.md) |
+| Slack, 100 MHz | 0.061 ns, constraints met |
+| Slack, converter domain (50 MHz constraint) | 5.1 ns |
+| Ethernet port A, computed | receive: setup 0.77 and 7.80 ns, hold 6.80 and 0.47 ns (slowest and fastest FPGA); transmit: 6 ns or more; see [clocking](../hardware/behringer/sd8/clocking.md#rmii-timing-on-port-a) |
+| Image | 592,312 bytes, 290 pages; see [Flash memory](../hardware/behringer/sd8/flash-memory.md) |
 
 The critical resource is timing in the 100 MHz domain. Any change there needs a new timing check; another
 place-and-route cost table sometimes recovers margin.

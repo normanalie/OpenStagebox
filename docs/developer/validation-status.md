@@ -1,6 +1,6 @@
 # Validation status
 
-Firmware 1.1.2 (build ae7e00f), LV1 driver 1.1.1.1 and OpenStagebox Manager 0.9.1 wait for their first test. The
+Firmware 1.1.2 (build ba6783a), LV1 driver 1.1.1.1 and OpenStagebox Manager 0.9.1 wait for their first test. The
 **Hardware** lines below were obtained on or before 2026-12-18 with firmware 1.1.1 (build 73cb996 unless noted), LV1
 driver 1.1.1.0 or 1.0.1.1 and Manager 0.9.0. They do not validate the new files.
 
@@ -22,8 +22,9 @@ commercial SoundGrid stagebox.
 
 | Item | Status | Detail |
 |---|---|---|
-| **Firmware 1.1.2, build ae7e00f** | **Pending** | never written to a stagebox. **Software**: ISE 14.7, constraints met, 290 pages. **Simulated**: `make test` |
+| **Firmware 1.1.2, build ba6783a** | **Pending** | never written to a stagebox. **Software**: ISE 14.7, constraints met, 290 pages. **Simulated**: `make test` |
 | ADC sampled in the middle of each bit | **Hardware** with another image, **Pending** with 1.1.2 | one unit, 2026-12-20: pink noise coherence 0.99, against 0.70 at the end of the bit, the setting of 1.1.1 and earlier |
+| Ethernet clock and sampling instant of 1.1.2 | **Pending** | margins computed for this image, positive; same logic on one S16: no damaged frame in 10 minutes (**Hardware**, S16 only) |
 | Start-up, 1.1.1 | **Hardware** | converter clock correct, controller chip satisfied |
 | SD8 identity and MAC address from the Device DNA | **Hardware** | address equal to the calculated one |
 | IOX identity | **Hardware** | 1.1.1 is seen by LV1; audio, gain and 48 V were checked with earlier builds of this identity and with build 73cb996 (2026-12-18) |

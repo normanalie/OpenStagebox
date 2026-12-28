@@ -19,7 +19,7 @@ help:
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-cpu test-top test-pont-flash
+test: test-sg test-tunnel test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-dna test-rmii test-cpu test-top test-pont-flash
 
 test-preamp:
 	@mkdir -p $(B)/host
@@ -80,6 +80,13 @@ test-mcu:
 	cd $(B)/mcu && vvp -n tb.vvp | tee tb.log
 	@grep -q '^OK' $(B)/mcu/tb.log
 
+# RMII sampling instant against a PHY whose outputs are unknown while they may change.
+test-rmii:
+	@mkdir -p $(B)/rmii
+	iverilog -g2012 -DSIM -o $(B)/rmii/tb.vvp sim/tb_rmii_rx.v rtl/eth/rmii_rx.v
+	cd $(B)/rmii && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/rmii/tb.log
+
 test-dna:
 	@mkdir -p $(B)/dna
 	iverilog -g2005 -DSIM -o $(B)/dna/tb.vvp sim/tb_dna.v rtl/dna.v
@@ -128,7 +135,7 @@ test-mode:
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/fwtest tests/host/fwtest.c fw/mode.c fw/led.c fw/util.c
 	$(PYTHON) tests/host/test_mode.py $(B)/host/fwtest
 
-RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
+RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/rmii_rx.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
        rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
 TOP_SCENARIOS ?= sd8 iox erreur muet sans-dna bascule
 test-top:
@@ -150,4 +157,4 @@ fw:
 clean:
 	rm -rf build
 
-.PHONY: help test test-audio test-servo test-sg test-tunnel test-mode test-top test-mac test-cpu fw clean
+.PHONY: help test test-rmii test-audio test-servo test-sg test-tunnel test-mode test-top test-mac test-cpu fw clean

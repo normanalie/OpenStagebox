@@ -1,15 +1,17 @@
 # SD8 révision A (XC3S1400A-4FT256). Brochage : voir docs/hardware/behringer/sd8/fpga-pinout.md.
 # Sorties comme l'officiel : LVCMOS33, 6 mA, pente lente. Entrées sans tirage (straps des PHY).
 
+# Entrées de phy0 : retard 1 au lieu de la valeur automatique, pour que la lecture à 5 ns ait de la marge aux
+# deux extrêmes des délais (toolchains/xilinx-ise/check_rmii.py).
 NET "fpgaclk" LOC = T8 | IOSTANDARD = LVCMOS33;
 NET "phy0_rclk" LOC = C16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txen" LOC = F16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txd<0>" LOC = F15 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txd<1>" LOC = F14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
-NET "phy0_rxd<0>" LOC = D16 | IOSTANDARD = LVCMOS33;
-NET "phy0_rxd<1>" LOC = C15 | IOSTANDARD = LVCMOS33;
-NET "phy0_dv" LOC = D14 | IOSTANDARD = LVCMOS33;
-NET "phy0_err" LOC = D15 | IOSTANDARD = LVCMOS33;
+NET "phy0_rxd<0>" LOC = D16 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_rxd<1>" LOC = C15 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_dv" LOC = D14 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_err" LOC = D15 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
 NET "phy1_rclk" LOC = K14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy1_txen" LOC = N16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy1_txd<0>" LOC = N14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
