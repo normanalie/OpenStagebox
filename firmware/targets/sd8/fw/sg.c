@@ -34,11 +34,11 @@ static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
 #define SERVICES_IOX { 0, 1, 2, 4, 6, 9, 10, 16 }
 
-/* SD8 : vendeur 11 (Music Tribe), appareil 216 ; version annoncée 1.1.1, égale à
+/* SD8 : vendeur 11 (Music Tribe), appareil 216 ; version annoncée 1.1.2, égale à
  * VERSION_FIRMWARE de drivers/waves-lv1/bundle/make_bundle.py (le module livre le .wfi de cette version). */
 const struct sg_identity sg_id_sd8 = {
     .name = "SD8 ", .name_len = 4, .nservices = 8, .services = SERVICES_IOX,
-    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 1, 1, 1, 0 },
+    .fw_a = { 1, 13, 6, 1 }, .fw_b = { 1, 2, 1, 0 },   /* shown as 1.b0.b1; b2 must not be 0 */
     .words = { 0, 26, 11, 216, 0xabcd, 2, 11, 216, 1 },
     .build = "Dec 14 2026, 12:00:00 (sd8-soundgrid)", .pad4 = 1,
     .inputs = 8, .outputs = 8, .dac_out = { 0, 1, 2, 3, 4, 5, 6, 7 },

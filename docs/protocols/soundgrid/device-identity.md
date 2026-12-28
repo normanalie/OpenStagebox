@@ -12,7 +12,7 @@ and **device**. OpenStagebox contains two identities in one firmware image and s
 | Channels announced | 8 in, 8 out | 12 in, 10 out |
 | Gain | −2.5 to 45 dB in 2.5 dB steps | 0 to 59.5 dB in LV1; rounded to 2.5 dB, limited to 45 dB |
 | Control path | [property `0x53`](sd8-tunnel.md) | properties `0x09` and `0x0a` |
-| Version announced | 1.1.1 | 1.17.26 |
+| Version announced | 1.1.2 | 1.17.26 |
 | Third byte of the MAC address | `0x38` | `0x49` |
 
 Definitions: [`identity.h`](../../../firmware/targets/sd8/fw/identity.h) and the tables at the top of

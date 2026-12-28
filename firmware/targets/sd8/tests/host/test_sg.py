@@ -685,7 +685,7 @@ def check_reflash(bench, identity, mac):
 
 def check_sd8(bench, mac):
     """Ce qui distingue le SD8 de l'oracle : réponse firmware (vendeur 11, appareil 216, version
-    1.1.1), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
+    1.1.2), plus aucune passerelle de l'IOX, capacités : MAX_TX flux émis, MAX_RX reçus (4 et 4 par défaut), de 8 à 32 échantillons, 8 x 8
     voies à chaque fréquence."""
     def q(svc, op, body=b''):
         return (mac + C1 + b'\x89\x08' + header(3, svc, 0x64 + svc, op, 0x02) + body).hex()
@@ -698,7 +698,7 @@ def check_sd8(bench, mac):
     body = [bytes.fromhex(g[0][2:])[36:] if g else None for g in got]
     f = body[0]
     words = struct.unpack_from('<9H', f, 12)
-    ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 1, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
+    ok1 = f[:4] == bytes(4) and f[8:12] == bytes([1, 2, 1, 0]) and words == (0, 26, 11, 216, 0xabcd, 2, 11, 216, 1) \
         and len(f) % 4 == 0 and f[31] == len(f[32:].rstrip(b'\0')) + 1
     c = body[1]
     ok2 = struct.unpack_from('<6H', c, 8) == (MAX_TX, MAX_RX, 8, 32, 8, 32) and struct.unpack_from('<H', c, 34)[0] == 4 and \
