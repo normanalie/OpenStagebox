@@ -25,7 +25,7 @@ Windows may show a SmartScreen warning, because this release is not signed. Comp
 Get-FileHash .\OpenStagebox-Manager.exe
 ```
 
-The macOS application is for Apple silicon. It is not notarized, so macOS may ask you to allow it in
+The macOS application is for macOS 14 or newer, on Apple silicon or Intel Macs. It is not notarized, so macOS may ask you to allow it in
 **System Settings > Privacy & Security**.
 
 ## Before any firmware change

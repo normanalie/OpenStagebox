@@ -10,6 +10,8 @@ if not (RESOURCES / "resource-index.json").is_file():
     raise SystemExit(f"{RESOURCES} is not staged: run scripts/prepare_resources.py first")
 VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/openstagebox/__init__.py").read_text())[1]
 WINDOWS = sys.platform == "win32"
+# macOS: one app for Apple silicon and Intel; the oldest macOS is the one PySide6 6.12 needs.
+MACOS_MINIMUM = "14.0"
 
 a = Analysis(
     [str(ROOT / "src/openstagebox/__main__.py")],
@@ -43,8 +45,9 @@ if WINDOWS:
               icon=str(ROOT / "resources/assets/icon.ico"), version=info, uac_admin=False)
 else:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="OpenStagebox-Manager", console=False, upx=False,
-              icon=str(ROOT / "resources/assets/icon.icns"))
+              target_arch="universal2", icon=str(ROOT / "resources/assets/icon.icns"))
     coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="OpenStagebox-Manager")
     app = BUNDLE(coll, name="OpenStagebox-Manager.app", icon=str(ROOT / "resources/assets/icon.icns"),
                  bundle_identifier="org.openstagebox.manager", version=VERSION,
-                 info_plist={"NSHighResolutionCapable": True, "CFBundleDisplayName": "OpenStagebox Manager"})
+                 info_plist={"NSHighResolutionCapable": True, "CFBundleDisplayName": "OpenStagebox Manager",
+                             "LSMinimumSystemVersion": MACOS_MINIMUM})
