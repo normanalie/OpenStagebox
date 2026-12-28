@@ -16,7 +16,18 @@ changed. Two weaknesses, both older than that image:
    the flip-flops of the I/O block. At that instant the PHY is allowed to be changing its outputs for most of the
    possible delays (`make -C firmware/targets/s16 test-rmii`).
 
-That these two points are the cause is **Inferred** until the test below.
+With the corrected image, on the same S16 and on the same day (**Hardware**, one unit):
+
+| Instant | Time | Damaged frames |
+|---|---|---|
+| 5 ns, the normal one | 10 min | 0 |
+| 10 ns | 27 s | 235, almost every frame |
+| 15 ns, the former one | 27 s | 0 |
+| 0 ns | 28 s | 0 |
+
+So the sampling instant matters, and the data change around 10 ns in this image. In the bad image the clock left later and the
+inputs were delayed more, 1.7 to 5.8 ns together by calculation, which can bring that zone onto the former 15 ns. This delay was
+not measured on the board (**Inferred**).
 
 ## Now
 
@@ -54,5 +65,7 @@ JTAG register 0 is normally `0x3`. Bits 21:20 change the sampling instant, bit 2
 4. **Transmit side**: port statistics of the switch, if it has any: no CRC error from the S16. The S16 cannot see these.
 5. **Sound**: inputs and outputs, clock master then slave, no click for 10 minutes; gains and 48 V kept at the load.
 6. A second S16 when there is one: one unit says nothing about the spread of the delays.
+
+Done on 2026-12-28: steps 1 and 2 (27 s for each instant). Not done: steps 3 to 6.
 
 Refuse the image if step 1, 3 or 4 shows one damaged frame.
