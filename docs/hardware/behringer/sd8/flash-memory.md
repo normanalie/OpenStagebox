@@ -27,6 +27,7 @@ that configures has read every frame correctly.
 | Largest image sent in plain ascending order | 511,844 | 250 | **Verified** |
 | First image with the program in block RAM | 578,864 | 283 | **Verified** with the ordering rule |
 | Dual-identity image, version 1.1.1 | 592,792 | 290 | **Verified** with the ordering rule |
+| Same design, version 1.1.2 | 592,792 | 290 | not tried |
 | Uncompressed XC3S1400A stream | 594,412 | 291 | upper bound, never programmed |
 
 The number of pages is `ceil((bytes + 4) / 2048)`. Size depends on the number of non-repeated configuration frames,

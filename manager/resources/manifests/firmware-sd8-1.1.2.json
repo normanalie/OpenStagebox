@@ -1,0 +1,23 @@
+{
+  "kind": "firmware",
+  "id": "openstagebox-sd8-1.1.2",
+  "name": "OpenStagebox for SD8",
+  "version": "1.1.2",
+  "device": "behringer-sd8",
+  "revisions": ["A"],
+  "format": "xilinx-bit",
+  "backend": "sdx-usb-hid",
+  "path": "firmware/sd8/openstagebox-sd8-1.1.2.bit",
+  "size": 592863,
+  "sha256": "e7faa116fb6655a5dad4ab1e20d8a0bf9d3f54765005b5b400c81fcb3ff9c0b7",
+  "minimum_manager_version": "0.9.0",
+  "build": {"name": "sd8-firmware-1.1.2", "commit": "ae7e00f", "date": "2026-12-28"},
+  "compatible_drivers": ["1.1.1.1"],
+  "redistribution": "OpenStagebox gateware and firmware. Contains no manufacturer content.",
+  "validation": "NOT VALIDATED: never written to a stagebox, never used with LV1. Built with ISE 14.7, all timing constraints met, 290 pages; firmware tests and simulations pass. Samples the ADC in the middle of each bit. That sampling point was measured on one revision A SD8 on 2026-12-20 with another image (pink noise coherence 0.99, against 0.70 at the end of the bit).",
+  "limitations": [
+    "44.1 and 48 kHz only. At 88.2 and 96 kHz, LV1 shows the stagebox without audio.",
+    "Network on port A only, 100 Mb/s.",
+    "Output selector: A1-8 for the OpenStagebox LV1 driver, A17-24 for DiGiGrid IOX emulation without the driver. A9-16 is reserved and stops the stagebox with red flashes."
+  ]
+}

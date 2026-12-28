@@ -3,7 +3,8 @@
 OpenStagebox turns a Behringer SD8 into a SoundGrid stagebox for Waves eMotion LV1. OpenStagebox Manager installs it,
 updates it and takes it out again.
 
-> This is a pre-release (0.9.0). The Manager has programmed one real SD8 from Windows 11, both ways. Do not rely on
+> This is a pre-release (0.9.1). Version 0.9.0 has programmed one real SD8 from Windows 11, both ways; 0.9.1 and the
+> firmware 1.1.2 it contains have not been tried yet. Do not rely on
 > it for a show until you have tested your own system.
 
 OpenStagebox is an independent project. It is not affiliated with Behringer, Music Tribe or Waves Audio.

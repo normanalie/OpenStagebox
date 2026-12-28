@@ -29,7 +29,7 @@ def test_same_reports_as_validated_flasher(size):
 
 def test_released_firmware_same_as_validated_flasher(resources):
     pkg = Registry(resources).firmware[0]
-    if pkg.sha256 != "544d1b02b1b34dca3624b7d6b54658ceae19ae9950d112960b583a93f72da51a":
+    if pkg.sha256 != "e7faa116fb6655a5dad4ab1e20d8a0bf9d3f54765005b5b400c81fcb3ff9c0b7":
         pytest.skip("release artifacts not staged (OPENSTAGEBOX_RESOURCES)")
     assert digest(p.send_order(p.fpga_pages(pkg.firmware_image()))) == VALIDATED["release"][pkg.id]
 

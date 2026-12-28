@@ -23,7 +23,7 @@ def test_install_writes_the_package(services, unit):
     # acknowledged is not verified: the result must say so
     assert r.outcome is Outcome.VERIFIED and "acknowledged all" in r.components[0].detail
     record = services.state.device(unit.info["serial_number"])
-    assert record["status"] == "written" and record["version"] == "1.1.1"
+    assert record["status"] == "written" and record["version"] == "1.1.2"
     critical = [e for e in events if e.critical and e.total]
     assert [e.done for e in critical] == list(range(292)) and {e.total for e in critical} == {291}
 

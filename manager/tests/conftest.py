@@ -41,7 +41,7 @@ def fake_artifacts(res: Path) -> None:
     bundle = res / d["path"]
     for name in d["files"]:
         (bundle / name).parent.mkdir(parents=True, exist_ok=True)
-        content = {"SD8.wfi": '<version value="1.1.1"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
+        content = {"SD8.wfi": '<version value="1.1.2"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
         text = next((v for k, v in content.items() if name.endswith(k)), f"placeholder for {name}")
         (bundle / name).write_bytes(text.encode())
     d["files"] = tree_hashes(bundle)
@@ -104,7 +104,10 @@ def lv1(tmp_path, monkeypatch):
 @pytest.fixture
 def make_services(tmp_path, resources, usb, lv1):
     def make(root=resources, api=usb, platform="win32"):
-        return Services(DataPaths(tmp_path / "data").create(), Registry(root),
+        registry = Registry(root)
+        for d in registry.drivers:       # the simulated LV1 counts as tried, whatever the embedded driver has passed
+            d.data["validated_lv1_versions"] = [LV1_VERSION]
+        return Services(DataPaths(tmp_path / "data").create(), registry,
                         [sdx_hid.SdxHidBackend(api, sleep=lambda s: None)],
                         detect.Lv1Locator(platform=platform), tmp_path / "lock")
     return make

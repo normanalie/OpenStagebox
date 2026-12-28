@@ -131,7 +131,7 @@ Then confirm and wait, as for an installation. See also [factory restoration](..
 There is no Manager build for Linux. The command-line tool `tools/flashing/sd8_flash.py` of this repository writes
 the same firmware over USB, with the same code as the Manager. It needs Python 3.11 or newer and git.
 
-1. Download the firmware `openstagebox-sd8-1.1.1.bit` from the
+1. Download the firmware `openstagebox-sd8-1.1.2.bit` from the
    [latest release](https://github.com/normanalie/OpenStagebox/releases/latest).
 
 2. Get the tool and its only dependency, `hidapi`:
@@ -160,7 +160,7 @@ the same firmware over USB, with the same code as the Manager. It needs Python 3
 4. Check the file without opening any device:
 
    ```bash
-   .venv/bin/python tools/flashing/sd8_flash.py ~/Downloads/openstagebox-sd8-1.1.1.bit --dry-run
+   .venv/bin/python tools/flashing/sd8_flash.py ~/Downloads/openstagebox-sd8-1.1.2.bit --dry-run
    ```
 
 5. Do the steps of [before you start](#before-you-start), then connect the SD8 as in
@@ -168,7 +168,7 @@ the same firmware over USB, with the same code as the Manager. It needs Python 3
 6. Write the firmware. The tool shows the stagebox it found and asks for a confirmation:
 
    ```bash
-   .venv/bin/python tools/flashing/sd8_flash.py ~/Downloads/openstagebox-sd8-1.1.1.bit
+   .venv/bin/python tools/flashing/sd8_flash.py ~/Downloads/openstagebox-sd8-1.1.2.bit
    ```
 
 7. Check that the SD8 starts: see [after writing the firmware](#after-writing-the-firmware).

@@ -2,7 +2,7 @@
 """Build a complete OpenStagebox release from a clean checkout.
 
     make release
-    python3 scripts/release.py --firmware /path/to/openstagebox-sd8-1.1.1.bit
+    python3 scripts/release.py --firmware /path/to/openstagebox-sd8-1.1.2.bit
     python3 scripts/release.py --rebuild-firmware          (needs the ISE computer)
 
  1  retrieve the validated firmware, or rebuild it and compare its content with the manifest

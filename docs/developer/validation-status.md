@@ -1,6 +1,8 @@
 # Validation status
 
-State on 2026-12-18. Firmware 1.1.1 (build 73cb996), LV1 driver 1.1.1.0, OpenStagebox Manager 0.9.0.
+Firmware 1.1.2 (build ae7e00f), LV1 driver 1.1.1.1 and OpenStagebox Manager 0.9.1 wait for their first test. The
+**Hardware** lines below were obtained on or before 2026-12-18 with firmware 1.1.1 (build 73cb996 unless noted), LV1
+driver 1.1.1.0 or 1.0.1.1 and Manager 0.9.0. They do not validate the new files.
 
 **In short: the firmware and the driver have worked together on one SD8 with one LV1 version. The Manager has
 programmed one real SD8 from Windows, both ways, and installed and removed the driver. This is not a validated
@@ -20,6 +22,8 @@ commercial SoundGrid stagebox.
 
 | Item | Status | Detail |
 |---|---|---|
+| **Firmware 1.1.2, build ae7e00f** | **Pending** | never written to a stagebox. **Software**: ISE 14.7, constraints met, 290 pages. **Simulated**: `make test` |
+| ADC sampled in the middle of each bit | **Hardware** with another image, **Pending** with 1.1.2 | one unit, 2026-12-20: pink noise coherence 0.99, against 0.70 at the end of the bit, the setting of 1.1.1 and earlier |
 | Start-up, 1.1.1 | **Hardware** | converter clock correct, controller chip satisfied |
 | SD8 identity and MAC address from the Device DNA | **Hardware** | address equal to the calculated one |
 | IOX identity | **Hardware** | 1.1.1 is seen by LV1; audio, gain and 48 V were checked with earlier builds of this identity and with build 73cb996 (2026-12-18) |
@@ -55,6 +59,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
+| **Driver 1.1.1.1** loaded by LV1, no update proposed with firmware 1.1.2 | **Pending** | same code as 1.1.1.0 |
 | Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gave before 1.1.1.0. Version 1.1.1.0 changes only the module version (2 bytes of the DLL): loaded by LV1, installed by Manager build `7f0ddc34`, 2026-12-18 |
 | Gain, 48 V and clock from LV1 | **Hardware** | with firmware build 73cb996 too, 2026-12-18 |
 | Interface, presets, clock hand-over | **Hardware** | |
@@ -67,6 +72,7 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 | Item | Status | Detail |
 |---|---|---|
+| **Manager 0.9.1** on a real SD8 | **Pending** | USB data for firmware 1.1.2 identical to that of the development tool: **Software** |
 | Complete operations, errors, rollback | **Simulated** | 103 tests on macOS with the release files; 102 and one skipped on Windows |
 | USB data identical to that of the development tool used on the real SD8 | **Software** | byte for byte |
 | Recognition of the official 3.1 file, refusal of 3.0 | **Software** | |

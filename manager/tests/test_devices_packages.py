@@ -39,7 +39,7 @@ def test_identification(reg, device, problem):
         assert e.value.code == problem
     else:
         assert (d.name, d.revision.id) == ("Behringer SD8", "A")
-        assert reg.firmware_for(d).id == "openstagebox-sd8-1.1.1"
+        assert reg.firmware_for(d).id == "openstagebox-sd8-1.1.2"
 
 
 def test_only_sd8_is_enabled(reg):
@@ -56,7 +56,7 @@ def test_packages_are_intact_and_compatible(reg):
 
 
 def test_newest_compatible_package_is_selected(resource_copy, monkeypatch):
-    path = resource_copy / "manifests/firmware-sd8-1.1.1.json"
+    path = resource_copy / "manifests/firmware-sd8-1.1.2.json"
     d = json.loads(path.read_text())
     for version, minimum, revs in (("1.1.10", "0.9.0", ["A"]), ("1.2.0", "99.0.0", ["A"]), ("1.3.0", "0.9.0", ["B"])):
         (resource_copy / f"manifests/{version}.json").write_text(json.dumps(
@@ -86,14 +86,14 @@ def test_corrupted_resources_are_refused(resource_copy):
     {"sha256": None}, {"sha256": "12"}, {"kind": "x"}, {"size": "1"}, {"version": "abc"}, {"path": "../x"},
     {"path": "/etc/x"}, {"path": "C:\\x"}, {"revisions": "A"}])
 def test_manifest_validation(resources, change):
-    d = json.loads((resources / "manifests/firmware-sd8-1.1.1.json").read_text())
+    d = json.loads((resources / "manifests/firmware-sd8-1.1.2.json").read_text())
     validate_manifest(d)
     with pytest.raises(ManifestError):
         validate_manifest(d | change)
 
 
 def test_broken_manifest_is_a_clear_error(resource_copy):
-    (resource_copy / "manifests/firmware-sd8-1.1.1.json").write_text("{")
+    (resource_copy / "manifests/firmware-sd8-1.1.2.json").write_text("{")
     with pytest.raises(ManagerError) as e:
         Registry(resource_copy)
     assert e.value.code == "RESOURCE_CORRUPTED"

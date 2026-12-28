@@ -1,7 +1,7 @@
 # Release process
 
 ```sh
-python3 scripts/release.py --firmware /path/to/openstagebox-sd8-1.1.1.bit
+python3 scripts/release.py --firmware /path/to/openstagebox-sd8-1.1.2.bit
 ```
 
 or `OPENSTAGEBOX_ARTIFACTS=<folder of released files> make release`. Result: `build/release/files/`, with the Manager
