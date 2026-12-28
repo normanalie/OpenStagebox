@@ -34,7 +34,7 @@ A legitimately installed and licensed LV1 is required. OpenStagebox does not con
 | System | Firmware | LV1 driver |
 |---|---|---|
 | Windows 10 or 11, x64 | yes | yes |
-| macOS, Apple silicon | yes | no |
+| macOS 14 or newer, Apple silicon or Intel | yes | no |
 
 ## What the SD8 becomes
 

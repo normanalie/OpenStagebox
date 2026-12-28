@@ -40,11 +40,17 @@ Offline build machine: set `PIP_NO_INDEX=1` and `PIP_FIND_LINKS=<folder of wheel
 
 ## Build on macOS
 
+Needs the universal2 Python 3.12 from python.org (Homebrew's Python only builds for the Mac it runs on). The script
+takes it from `/Library/Frameworks/Python.framework` when `PYTHON` is not universal2, and stops if there is none.
+
 ```bash
-scripts/build_macos.sh
+scripts/build_macos.sh                                    # or PYTHON=/path/to/python3.12 scripts/build_macos.sh
 ```
 
-Result: `dist/OpenStagebox-Manager-macos.zip` (the `.app`), for the architecture of the build Mac. It is neither
+Result: `dist/OpenStagebox-Manager-macos.zip` (the `.app`), one application for Apple silicon and Intel Macs, macOS 14
+or newer (PySide6 6.12 sets this minimum). hidapi has no universal2 wheel: the script joins its arm64 and x86_64 wheels
+with `delocate-merge`. `scripts/verify_release.py` refuses any file of the app that lacks one of the two
+architectures, and also runs the self-test as Intel code under Rosetta when the build Mac has it. The app is neither
 signed with a Developer ID nor notarized.
 
 ## Develop
