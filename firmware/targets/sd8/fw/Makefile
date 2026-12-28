@@ -21,7 +21,9 @@ SIZE := $(CROSS)size
 CFLAGS := -I. -march=rv32i -mabi=ilp32 -Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
           -fwhole-program -msave-restore -fno-jump-tables \
           -Wall -Wextra -Werror -std=c11 -g
-LDFLAGS := -march=rv32i -mabi=ilp32 -nostartfiles -static -Wl,-T,link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(B)/fw.map
+# No C library: nothing comes from it, only libgcc (given explicitly below). -nostdlib also lets toolchains
+# shipped without newlib (Ubuntu's gcc-riscv64-unknown-elf) link the firmware.
+LDFLAGS := -march=rv32i -mabi=ilp32 -nostdlib -static -Wl,-T,link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(B)/fw.map
 
 all: $(B)/fw.hex
 

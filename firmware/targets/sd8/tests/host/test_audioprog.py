@@ -104,6 +104,12 @@ for fpp, code, lat in ((8, 0, 48), (32, 2, 80)):
                    and struct.unpack_from('<HH', h2[0], 44) == (fpp, 5)
                    and struct.unpack_from('<HH', h2[1], 44) == (16, 6)
                    and struct.unpack_from('<HH', h2[2], 44) == (fpp, 7)))
+# Flux d'horloge : maître, LV1 demande un flux émis sans voie vers le serveur (16 échantillons). Il
+# est retenu et allumé avec 0 voie, toutes en silence (code 8) : le bloc émet l'en-tête seul.
+regs, ntx, nrx = run(exe, body([tx(SERV, 0, 3, [])], []))
+l3 = {a: v for a, v in regs if a not in (12, 13)}
+checks.append(('flux sans voie (flux d\'horloge) : retenu, allumé à 0 voie, voies en silence',
+               (ntx, nrx) == (1, 0) and l3[8] == 0x10 and l3[14] == 0x88888888))
 regs, ntx, nrx = run(exe, b, rate=96000)
 checks.append(('96 kHz : tout coupé', (ntx, nrx) == (0, 0) and all(v == 0 for a, v in regs if a in (0, 8, 9, 10, 11))))
 for name, ok in checks:

@@ -65,7 +65,8 @@ def main():
             return [(k + 1) << 16] * n
         t = struct.unpack_from('<I', f, 40)[0]
         return [TONE[(t + j + phase) % 32] for j in range(n)]
-    for k, ins in ((1, [1]), (2, list(range(8))), (3, [3, 5])):
+    # Flux 3 : aucune voie (flux d'horloge du maître) : en-tête seul complété à 60 octets, plus le FCS.
+    for k, ins in ((1, [1]), (2, list(range(8))), (3, [])):
         fl, fk = others[k], SIZES[k]
         span = (ts[-1] - ts[0]) if ts else 0
         ok = phase is not None and abs(len(fl) * fk - len(frames) * FPP) <= max(fk, FPP)
@@ -73,9 +74,9 @@ def main():
         ok = ok and all(t % fk == 0 for t in tk) and all(b - a == fk for a, b in zip(tk, tk[1:]))
         for f in fl:
             n = len(ins)
-            ok = ok and len(f) == 48 + 4 * fk * n + 4 and f[6:28] == frames[0][6:28] and f[28:40] == frames[0][28:40] \
+            ok = ok and len(f) == (48 + 4 * fk * n if n else 60) + 4 and (n or not any(f[48:60])) and f[6:28] == frames[0][6:28] and f[28:40] == frames[0][28:40] \
                 and struct.unpack_from('<HH', f, 44) == (fk, STREAM + k)
-            if ok and f is not fl[0]:
+            if ok and n and f is not fl[0]:
                 s = struct.unpack('<%df' % (n * fk), f[48:-4])
                 for c, inp in enumerate(ins):
                     ok = ok and [round(v * (1 << 23)) for v in s[c * fk:(c + 1) * fk]] == chan_k(inp, f, fk)

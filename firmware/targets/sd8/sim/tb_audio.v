@@ -114,8 +114,8 @@ module tb_audio;
         wr(9, 32'h11);
         wr(16, 32'h76543210);                            // flux 2 : les 8 entrées
         wr(10, 32'h18);
-        wr(17, {24'h888888, 4'd5, 4'd3});                // flux 3 : entrées 3 et 5
-        wr(11, 32'h12);
+        wr(17, 32'h88888888);                            // flux 3 : aucune voie, toutes en silence
+        wr(11, 32'h10);                                  // flux 3 : flux d'horloge, en-tête seul
         wr(0, 32'h5501);                                 // réception ; signal de test sur les entrées 0, 2, 4, 6
         #20000000;                                       // 20 ms : les 16 crêtes (8 entrées, 8 sorties)
         fp = $fopen("audio_pk.txt", "w");
