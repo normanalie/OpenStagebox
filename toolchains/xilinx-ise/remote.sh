@@ -11,7 +11,8 @@ ise_config() {
     done
     : "${ISE_HOST:?set ISE_HOST (user@host), see toolchains/xilinx-ise/local.env.example}"
     ISE_DIR="${ISE_DIR:-$1}"
-    SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=8"
+    # ServerAlive: give up within a minute when the build computer restarts, instead of waiting for ever.
+    SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
     [ -z "${ISE_KEY:-}" ] || SSH_OPTS="-i $ISE_KEY -o IdentitiesOnly=yes $SSH_OPTS"
 }
 

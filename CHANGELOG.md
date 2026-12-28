@@ -7,6 +7,8 @@ Versions of the three components are independent. Dates are build dates.
 - SD8 firmware: the ADC is now sampled in the middle of each bit. Sampling at the end of the bit misread some bits on
   the tested SD8 and distorted every input (coherence 0.70 instead of 0.99 with pink noise). No released image has
   this change yet: firmware 1.1.1 and earlier keep the fault.
+- SD8 firmware: the Ethernet clock of port A and the sampling instant no longer depend on the placement, and each build is
+  checked (`check_rmii.py`). An S16 image with the same logic received damaged frames. Not tried on an SD8 yet.
 - SD8 firmware announces 1.1.2, so that LV1 and the Manager tell it from 1.1.1. Not tried on hardware yet.
 - LV1 driver 1.1.1.1: same code as 1.1.1.0; its package names firmware 1.1.2. Without it, LV1 may propose an update.
   Not loaded by LV1 yet.

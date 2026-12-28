@@ -39,6 +39,7 @@ and A5 have passed.
 
 | # | Test | Expected | Result |
 |---|---|---|---|
+| C0b | Port A receive, firmware 1.1.2: `bad CRC` of `sd8_read.py`, 10 min with traffic | 0 more | |
 | C1 | Inputs 1 to 8, one at a time | right channel only, no noise on others | |
 | C2 | Outputs 1 to 8, one at a time | right connector only | |
 | C3 | Gain on each input | 0 to 45 dB in 2.5 dB steps, level follows | |

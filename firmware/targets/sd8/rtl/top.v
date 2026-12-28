@@ -16,7 +16,7 @@
 //    boucle locale, signal de test, commandes de préamplis sans contrôleur.
 // Toutes les autres billes restent des entrées.
 module top #(
-    parameter RXPHASE = 3,               // instant d'échantillonnage de la réception, voir plus bas
+    parameter RXPHASE = 1,               // instant d'échantillonnage de la réception (rtl/eth/rmii_rx.v)
     parameter RSTW = 22,
     parameter GATE = 16000000,           // porte de mesure de la PLL, en cycles de 16 MHz
     parameter SANS_PRE = 0)(             // 1 : sorties des 595 coupées quoi qu'il arrive (variante « no-preamps »)
@@ -61,11 +61,14 @@ module top #(
     BUFG bg (.I(clkfx), .O(clk));
 `endif
 
-    // tgl bascule à 100 MHz : l'horloge RMII (50 MHz) est sa copie retardée d'un cycle.
+    // tgl bascule à 100 MHz ; l'horloge RMII (50 MHz) monte sur le front où tgl passe à 1.
+    // FORCE : ces bascules sont dans les blocs d'E/S, sinon la compilation s'arrête. Avec TRUE et KEEP,
+    // ISE les laissait dans le FPGA : l'horloge sortait plus ou moins tard selon le placement, et une
+    // image a reçu des trames fausses (S16, docs/hardware/behringer/sd8/clocking.md).
     reg tgl = 0;
     always @(posedge clk) tgl <= ~tgl;
-    (* IOB = "TRUE", KEEP = "TRUE" *) reg rclk0 = 0;
-    (* IOB = "TRUE", KEEP = "TRUE" *) reg rclk1 = 0;
+    (* IOB = "FORCE" *) reg rclk0 = 0;
+    (* IOB = "FORCE" *) reg rclk1 = 0;
     always @(posedge clk) begin rclk0 <= ~tgl; rclk1 <= ~tgl; end
     assign phy0_rclk = rclk0;
     assign phy1_rclk = rclk1;
@@ -85,32 +88,16 @@ module top #(
     wire resetn = cr[7];
 
     // ---------------------------------------------------------------- réception RMII
-    // Chaque entrée est prise sur les deux fronts du 100 MHz, soit 4 instants par bit RMII.
-    // RXPHASE choisit lequel sert : 0, 1, 2, 3 = 0, 15, 10 et 5 ns après le front montant de
-    // l'horloge RMII vue du FPGA. Les 4 ont reçu 300 000 trames sans erreur sur cette carte
-    // (gateware d'essai sd8_eth2) ; 3 est le plus éloigné de l'instant où le PHY change ses sorties.
-    wire [3:0] in0 = {phy0_err, phy0_dv, phy0_rxd};
-    wire [3:0] in1 = {phy1_err, phy1_dv, phy1_rxd};
-    wire [3:0] p0, n0, p1;
-    genvar i;
-    generate for (i = 0; i < 4; i = i + 1) begin : ddr
-        reg rp0 = 0, rn0 = 0, sn0 = 0, rp1 = 0;
-`ifdef SIM
-        always @(negedge clk) sn0 <= in0[i];
-        always @(posedge clk) begin rp0 <= in0[i]; rn0 <= sn0; rp1 <= in1[i]; end
-`else
-        // IDDR2 sans alignement (l'alignement C0 ne se place pas sur ces billes) : le front
-        // descendant est repris par une bascule sur front descendant, puis ramené sur le montant.
-        wire q0p, q0n;
-        IDDR2 #(.DDR_ALIGNMENT("NONE")) d0 (.C0(clk), .C1(~clk), .CE(1'b1), .D(in0[i]),
-                                           .R(1'b0), .S(1'b0), .Q0(q0p), .Q1(q0n));
-        always @(negedge clk) sn0 <= q0n;
-        always @(posedge clk) begin rp0 <= q0p; rn0 <= sn0; rp1 <= in1[i]; end
-`endif
-        assign p0[i] = rp0; assign n0[i] = rn0; assign p1[i] = rp1;
-    end endgenerate
-    wire rx_en = RXPHASE[1] ? ~tgl : tgl;
-    wire [3:0] s0 = RXPHASE[0] ? n0 : p0;
+    // Quatre instants possibles (rtl/eth/rmii_rx.v). j0[21:20] change la phase par JTAG (ou exclusif avec
+    // RXPHASE) pour mesurer la marge sur un appareil ; à changer sans trafic utile.
+    wire [31:0] j0;
+    wire rx_en;
+    wire [3:0] s0;
+    reg [1:0] rxph = RXPHASE;
+    always @(posedge clk) rxph <= RXPHASE ^ j0[21:20];
+    rmii_rx rr0 (.clk(clk), .tgl(tgl), .phase(rxph), .in({phy0_err, phy0_dv, phy0_rxd}), .q(s0), .en(rx_en));
+    reg [3:0] p1 = 0;                    // port B : compteurs seulement
+    always @(posedge clk) p1 <= {phy1_err, phy1_dv, phy1_rxd};
 
     wire [47:0] mac;
     wire [31:0] st;
@@ -133,9 +120,9 @@ module top #(
     reg [7:0] ec0 = 0, ec1 = 0, dc1 = 0, xc1 = 0;
     reg e0 = 0, e1 = 0, d1 = 0;
     reg [1:0] x1 = 0;
+    always @(posedge clk) if (rx_en) begin e0 <= s0[3]; if (s0[3] && !e0) ec0 <= ec0 + 1'b1; end
     always @(posedge clk) if (tgl) begin
-        e0 <= p0[3]; e1 <= p1[3]; d1 <= p1[2]; x1 <= p1[1:0];
-        if (p0[3] && !e0) ec0 <= ec0 + 1'b1;
+        e1 <= p1[3]; d1 <= p1[2]; x1 <= p1[1:0];
         if (p1[3] && !e1) ec1 <= ec1 + 1'b1;
         if (p1[2] && !d1) dc1 <= dc1 + 1'b1;         // débuts de trame sur le port B
         if (p1[1:0] != x1) xc1 <= xc1 + 1'b1;
@@ -152,8 +139,12 @@ module top #(
                  .txen(q_txen), .txd(q_txd), .n_sent(n_sent));
     // Les paquets audio partent par le même port : l'émetteur audio retient la file du
     // processeur, attend qu'elle soit libre, puis émet. Une seule des deux sources parle à la fois.
-    assign phy0_txen = q_txen | a_txen;
-    assign phy0_txd = q_txd | a_txd;
+    // Bascules d'E/S : un cycle RMII plus tard, 10 ns avant et après le front montant de l'horloge.
+    (* IOB = "FORCE" *) reg txen_o = 0;
+    (* IOB = "FORCE" *) reg [1:0] txd_o = 0;
+    always @(posedge clk) if (tgl) begin txen_o <= q_txen | a_txen; txd_o <= q_txd | a_txd; end
+    assign phy0_txen = txen_o;
+    assign phy0_txd = txd_o;
     assign phy1_txen = 1'b0;
     assign phy1_txd = 2'b00;
 
@@ -177,7 +168,7 @@ module top #(
     wire adc_new;
     wire [15:0] adda_frames;
     wire [255:0] jregs;
-    wire [31:0] j0 = jregs[31:0];
+    assign j0 = jregs[31:0];
     wire mcu_run;                                        // écrit par le firmware (soc, registre 0x58)
     // Horloge des convertisseurs présente : une trame TDM au moins toutes les 100 µs.
     reg [10:0] aw = 11'h7FF;
