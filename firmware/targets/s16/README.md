@@ -48,6 +48,8 @@ real S16), **Inferred**, **Unknown**.
 | C7 and N3 are reset lines of the boards' microcontrollers, held high by the original image while running | Verified (level), Inferred (function) |
 | The front-panel level meter is a bar of 8 LEDs behind one 74HC595 driven by the FPGA only: A4 data, B4 shift clock, A3 latch; Q0 = CLIP, Q1 = -3, Q2 = -6, Q3 = -9, Q4 = -12, Q5 = -18, Q6 = -30, Q7 = SIG; its output enable is already active | Inferred (board wiring and original image); LED polarity and order **Measured** on a S16 (forced patterns) |
 | The controller writes the input selected on the front panel in bits 24:18 of register `0x0E` (0-15 = IN 1-16, 16 and above = AES50 channels) and sets bit 17 in headphone pair mode | Inferred; `0xFA000000` with IN 1 selected Verified |
+| When it starts, the controller sends the gain of all 16 inputs to the boards, then switches on the 48 V it remembers, one input every 100 ms; later it sends only what changes | Inferred (its behaviour); one frame per change Verified |
+| R11 is the input of the controller's debug console (its output is T11). It goes only to the controller and to a debug connector; the console can print a part of the controller's memory | Inferred (board wiring, controller behaviour). **Never driven on a real S16 yet**; seen low, not pulled up |
 | E4, N4, R2: role unknown | Unknown, left as inputs |
 
 ## What this image does
@@ -63,6 +65,7 @@ real S16), **Inferred**, **Unknown**.
 | ADC data | B6, A6 (inputs, pull-down) | 16 inputs: B6 = IN 1-8, A6 = IN 9-16, slots put back in input order (input k of a line = slot 7 - k) |
 | DAC data | M3 | 8 outputs, OUT 1 in slot 7 and OUT 8 in slot 0, like the inputs (seen on an S16) |
 | Serial line to the boards | P11 in; C6, L2 out | combinational copy, logged (256 bytes) and readable over JTAG |
+| Controller console | T11 in; R11 out (2 mA) | T11 logged; R11 idle high, sends one read-only question when the settings are not known otherwise |
 | Board returns | A7, L1 in, pull-up; T12 out | `A7 AND L1` sent back to the controller, which does not listen to it |
 | Front-panel meter | A4, B4, A3 out | one byte to the 74HC595 every 1 ms, computed by the processor; see [Front-panel meter](#front-panel-meter) |
 | Board resets | C7 (16 mA), N3 (12 mA) | follow bit 28 of register `0x0E`, set by the controller 250 ms before its board initialisation frames; low before that |
@@ -129,6 +132,25 @@ should multiply the FPGA's word clock by 512, as on the SD8, which is what OpenS
 operation. Which front panel clock setting gives which mode, and what R9 is in the slave modes, are **Unknown**:
 this is why the divider is chosen by measurement rather than fixed.
 
+## Gains and 48 V at start-up
+
+The original controller holds the 16 gains and the 48 V. A type 1 message replaces them all at once, so
+nothing is sent to it before they are known ([`rtl/mcu/gain_watch.v`](rtl/mcu/gain_watch.v), [`fw/preamp.c`](fw/preamp.c)):
+
+| Start | How the settings are known | What the input boards see |
+|---|---|---|
+| S16 switched on with this image (needs the image in flash: not done yet) | the 16 frames the controller sends to the boards on P11, then 0.5 s without a new one | nothing more than with the original image |
+| Image loaded over JTAG into a running S16 | these frames are gone: after 3 s the controller's console is asked for its table (64 bytes, read only). The answer is taken only if complete and exactly in the expected form | the load itself resets the boards. A first message moves each gain by one step with 48 V off, a second one gives the settings back: the controller sends only what changes, and does not know the boards were reset |
+| Console silent (8 questions, 0.5 s apart) | they are **not known** | 0 dB and no 48 V on every input not seen; console of the firmware: `reglages INCONNUS` |
+
+The S16 joins the network only when this is done and port A has a link: the host never reads, nor overwrites, a
+partial state. It appears about 2 s after the controller starts, 4 s after a JTAG load, 8 s if the console is
+silent. Settings turned on the front panel before that are kept; afterwards the front panel follows the host, as before.
+The console of the firmware shows `reglages lus`, then a word: bit 24 console, bits 23:16 frames seen, bits
+15:0 inputs seen.
+
+After a JTAG load, 48 V therefore comes back on the inputs that had it: unplug what does not tolerate it.
+
 ## Front-panel meter
 
 The original controller measures nothing: the FPGA must fill the meter's shift register. Every 20 ms the processor
@@ -144,7 +166,7 @@ bit k = Qk, 1 = LED lit). [`rtl/front_meter.v`](rtl/front_meter.v) sends it to t
 | Peaks sent to the host | unchanged: a peak read by the front panel is kept until the host's next meter read |
 | LED polarity | **active high** (LED lit by a 1 on its Q output), checked on a S16: the forced CLIP-only pattern lit every LED but CLIP with the first guess; order Q0 = CLIP to Q7 = SIG confirmed |
 
-Front-panel gain and 48 V requests (type 2 messages that the controller leaves in its transmit mailbox) stay
+Once the S16 is on the network, front-panel gain and 48 V requests (type 2 messages that the controller leaves in its transmit mailbox) stay
 ignored: the host cannot be told about them and would overwrite them.
 
 ### JTAG settings of the meter
@@ -195,7 +217,7 @@ Once known, the right setting becomes the default in `rtl/front_meter.v` (parame
 From the repository root:
 
 ```sh
-make -C firmware/targets/s16 test                  # no hardware, no ISE
+make -j4 -C firmware/targets/s16 test              # no hardware, no ISE
 make -C firmware/targets/s16 fw                    # processor program only
 ISE_HOST=user@build-host make firmware DEVICE=s16  # FPGA image and SVF, needs ISE 14.7
 ```
@@ -206,10 +228,12 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 
 | Test | What it checks (**Simulated**) |
 |---|---|
+| `test-startup` | start-up logic against a model of the controller and the input boards: 24 sets of settings kept, switched on or loaded into a running S16; no other 48 V, no gain jump when switched on; console late or silent, controller late, network cable plugged late, gain turned meanwhile |
+| `test-gains` | gain frames and console answer read from the serial lines, malformed or cut ones refused, exact question sent at 38,400 baud |
 | `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data in output order (output k = slot 7 - k), mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
 | `test-fmeter` | front-panel meter: input chosen from `0x0E` (`0xFA000000` = IN 1, `0xFA3C0000` = IN 16, AES50 = off), thresholds at and below each limit, hold and fall-back against an independent model, peak sharing with the host; 74HC595 model: byte received bit for bit, 1 ms period, 1 MHz clock, 8 clock edges per latch, no latch edge while shifting, polarity, bit order, forced pattern |
-| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `s16-512`); S16 tunnel and STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs; in `bascule`, a configuration switch from 8 + 2 to 18 + 2 channels, packets without a gap |
+| `test-top` | whole image with the real program; in every scenario: version read by a simulated controller, PLL routing on the real pins, P11 copied to C6 and L2 and logged over JTAG, A7 and L1 to T12, board resets released by bit 28, 48 kHz TDM frames with a PLL at 1024 x Fs (and 512 x Fs in `s16-512`); S16 tunnel and STG gateway frames answered as by the host build; front-panel meter sent every 1 ms, off with silent inputs; settings of the simulated controller kept in every scenario, asked to its console in `s16-chaud` and `stg`; in `bascule`, a configuration switch from 8 + 2 to 18 + 2 channels, packets without a gap |
 | `test-audio` | 16 inputs (both lines), 5-bit channel codes with silence, peaks of 16 inputs and 8 outputs, a stream with no channel (60-byte packets at the stream's rate); wide streams (`test-audio-wide`): at 32 samples the 11 + 7 channels LV1 sends with 18 inputs patched, at 8 and 16 samples 12 + 18 channels in mixed order with silent channels and inputs at ranks 16 and 17; every channel bit for bit, length and FCS of each frame; the 12- or 11-channel stream received back, ranks 0-7 to the DAC |
 | `test-sg` | control plane against the reference model with the D, S16 and STG identities, S16 and STG with the code of the image (`SG_WITH_D=0`); S16: firmware reply, 16 x 8 capabilities, presence name, 73 requests to the `0x53` tunnel against a model written from its description, with the bytes sent to the preamplifiers; STG: firmware reply, 18 x 12 capabilities, presence name, `0x34` version and echoes, meters, `0x33` board information, settings echoed and applied to the preamplifiers; per-stream results of `set_config` for the configuration seen on a S16 (11 + 1 channels at 32), 16 + 2 at 16, 18 + 18, and `0x27` beyond 18 or 16 channels or 1,500 bytes |
 | `test-preamp`, `test-audioprog` | 16 gain bytes; channel codes and the clock stream (no channel) in the audio registers, streams of 11, 16 and 18 channels (registers 20 to 23), refusals |
@@ -217,16 +241,16 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | `test-mode` | mode from the `0x0E` values read on a S16 in ten front panel modes; address from the Device DNA; LED patterns |
 | others | identical to the SD8 target: processor, Ethernet, register bus |
 
-### Resources (ISE 14.7, sources of commit 63847fb)
+### Resources (ISE 14.7, sources of the change that keeps the start-up gains)
 
 | Item | Value |
 |---|---|
-| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter or the wide streams |
-| Slices, flip-flops | 7,033 of 11,264; 7,470 of 22,528 |
-| 100 MHz domain | 9.922 ns for 10 ns (0.078 ns margin); all constraints met (PLL domain 13.096 ns for 20 ns) |
-| Processor program | 20,126 of 20,480 bytes |
-| Outputs | 29: the 26 of the earlier image plus A4, B4, A3 (meter); A6 and B6 are inputs; L1 and A7 stay inputs |
-| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `06a2a7f8bc983fdf4a74985e2515a639c13b1483e54d8a6ec9c721779bbe654e` |
+| Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter, the wide streams or the start-up gains |
+| Slices, flip-flops | 6,979 of 11,264; 7,547 of 22,528 |
+| 100 MHz domain | 9.856 ns for 10 ns (0.144 ns margin); all constraints met (PLL domain 10.599 ns for 20 ns) |
+| Processor program | 20,426 of 20,480 bytes |
+| Outputs | 30: the 29 of commit 63847fb plus R11 (2 mA, slow); A6 and B6 are inputs; L1 and A7 stay inputs |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `33ad8623d1a35ad95a28992bbb267bc4ea4c54f5c39c9b5a83db1de081f26a1d` |
 
 ## Proposed test of this image
 
@@ -245,15 +269,18 @@ off brings the original image back. Load `top.svf` over JTAG as for the earlier 
    Buffer of 224 (32 samples: streams of 11 + 7 channels expected), then 80 (16 samples) and 40 (8 samples): the
    server stays green, no stream is refused on the console (`set_config` line, then `audio : emis 2`), and every
    input is heard in its own channel. Same with outputs 1-12 patched from the server (only 1-8 are heard).
-4. **Gain and 48 V, nothing connected to the inputs.** Gain over its range on inputs 1, 9 and 16, then 48 V on one
+4. **Gains kept, nothing connected to the inputs.** Before the load, set different gains and one 48 V on the front panel.
+   After it, the front panel, the host and the level of the inputs must agree with them, and the console show
+   `reglages lus` with bit 24 set.
+5. **Gain and 48 V, nothing connected to the inputs.** Gain over its range on inputs 1, 9 and 16, then 48 V on one
    input.
-5. **Front-panel meter, nothing connected to the inputs.** Force each LED over JTAG
+6. **Front-panel meter, nothing connected to the inputs.** Force each LED over JTAG
    ([JTAG settings](#jtag-settings-of-the-meter)): `0x101` (CLIP only expected), `0x180` (SIG only), `0x1FF`, `0x100`,
    then one bit at a time; note the polarity and order that light the right LED, and leave the register at the
    setting found. Then, with a line-level generator on IN 1 selected on the front panel (no 48 V, gain at its lowest),
    raise the level and note where each LED lights; select IN 2: the bar must follow the selected input. Check that
    the host's meter for IN 1 still moves.
-6. Write a report with the exact `.svf` SHA-256, the status reads, the meter setting found and what was seen.
+7. Write a report with the exact `.svf` SHA-256, the status reads, the meter setting found and what was seen.
 
 ## Safety
 

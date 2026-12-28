@@ -16,16 +16,31 @@ help:
 	@echo "make test-top        complete simulated system: gateware + firmware, simulated controller and S16 MCU"
 	@echo "make test-adda       converter link: clocks from a PLL at 1024 or 512 x Fs, ADC and DAC data"
 	@echo "make test-mcu        register bus: version 0x80030002, mailbox, PLL routing with 0x0B = 2"
+	@echo "make test-startup    gains and 48 V at start-up: kept, whatever the way the image starts"
+	@echo "make test-gains      gateware that reads the settings of the original controller"
 	@echo "make test-fmeter     front-panel meter: channel, thresholds, fall-back, peak sharing; 74HC595 bench"
 	@echo "make fw              embedded firmware only (IDENTITY=D: test image; RATES=4: announce 88.2 and 96 kHz)"
 	@echo "make clean           remove build/"
 
-test: test-sg test-mode test-preamp test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-fmeter test-dna test-cpu test-top
+test: test-sg test-mode test-preamp test-startup test-gains test-audioprog test-audioswitch test-servo test-mac test-audio test-adda test-mcu test-fmeter test-dna test-cpu test-top
 
 test-preamp:
 	@mkdir -p $(B)/host
 	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/preamptest tests/host/preamptest.c $(HOSTFW)
 	$(PYTHON) tests/host/test_preamp.py $(B)/host/preamptest
+
+# Gains and 48 V at start-up: firmware logic against a model of the original controller, then the gateware
+# that reads its frames and its console.
+test-startup:
+	@mkdir -p $(B)/host
+	cc -O1 -Wall -Wextra -Werror -Ifw -o $(B)/host/startup tests/host/startup.c fw/preamp.c $(HOSTFW)
+	$(PYTHON) tests/host/test_startup.py $(B)/host/startup
+
+test-gains:
+	@mkdir -p $(B)/gains
+	iverilog -g2005 -o $(B)/gains/tb.vvp sim/tb_gain_watch.v rtl/mcu/gain_watch.v rtl/mcu/uart_log.v
+	cd $(B)/gains && vvp -n tb.vvp | tee tb.log
+	@grep -q '^OK' $(B)/gains/tb.log
 
 # Programmation du bloc audio aux limites matérielles (4 x 4), au-delà des 2 x 2 annoncés.
 test-audioprog:
@@ -133,20 +148,20 @@ test-mode:
 	$(PYTHON) tests/host/test_mode.py $(B)/host/fwtest
 
 RTL := rtl/top.v rtl/soc.v rtl/cpu/rv32i.v rtl/eth/eth_rxq.v rtl/eth/eth_txq.v rtl/eth/mdio_poll.v \
-       rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/front_meter.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
-TOP_SCENARIOS ?= s16 s16-512 stg erreur muet sans-dna bascule
-test-top:
+       rtl/mcu/mcu_bus.v rtl/mcu/uart_log.v rtl/mcu/gain_watch.v rtl/front_meter.v rtl/dna.v rtl/audio/sample_clock.v rtl/audio/pll_mon.v rtl/audio/audio.v rtl/audio/adda.v
+TOP_SCENARIOS ?= s16 s16-chaud s16-512 stg erreur muet sans-dna bascule
+# One target per scenario: `make -j4 test` runs them side by side.
+test-top: $(TOP_SCENARIOS:%=top-%)
+top-prep:
 	@mkdir -p $(B)/top $(B)/host
-	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512"
+	$(MAKE) -s -C fw B=../$(B)/top FWDEFS="-DSEL_STABLE_MS=2 -DMCU_TIMEOUT_MS=6 -DACTIVATE_LEAD=512 -DPRE_ASK_MS=12 -DPRE_QUIET_MS=8"
 	cc -O1 -Ifw -DSG_RATES=2 -o $(B)/host/sgtest_top tests/host/sgtest.c $(HOSTFW) -lm   # same RATES as fw/Makefile
-	@for sc in $(TOP_SCENARIOS); do \
-	  echo "--- scenario $$sc"; \
-	  mkdir -p $(B)/top/$$sc && cp $(B)/top/fw.hex $(B)/top/fw1.hex $(B)/top/$$sc/ || exit 1; \
-	  $(PYTHON) tests/sim/test_top.py prepare $(B)/top/$$sc $$sc || exit 1; \
-	  iverilog -g2005 -DSIM $$($(PYTHON) tests/sim/test_top.py defines $$sc) -o $(B)/top/$$sc/tb.vvp sim/tb_top.v $(RTL) || exit 1; \
-	  (cd $(B)/top/$$sc && vvp -n tb.vvp) || exit 1; \
-	  $(PYTHON) tests/sim/test_top.py check $(B)/top/$$sc $$sc $(B)/host/sgtest_top || exit 1; \
-	done
+top-%: top-prep
+	@mkdir -p $(B)/top/$* && cp $(B)/top/fw.hex $(B)/top/fw1.hex $(B)/top/$*/
+	$(PYTHON) tests/sim/test_top.py prepare $(B)/top/$* $*
+	iverilog -g2005 -DSIM $$($(PYTHON) tests/sim/test_top.py defines $*) -o $(B)/top/$*/tb.vvp sim/tb_top.v $(RTL)
+	cd $(B)/top/$* && vvp -n tb.vvp
+	$(PYTHON) tests/sim/test_top.py check $(B)/top/$* $* $(B)/host/sgtest_top
 
 fw:
 	$(MAKE) -C fw
@@ -154,4 +169,4 @@ fw:
 clean:
 	rm -rf build
 
-.PHONY: help test test-audio test-servo test-sg test-mode test-top test-mac test-cpu fw clean
+.PHONY: help test test-startup test-gains top-prep test-audio test-servo test-sg test-mode test-top test-mac test-cpu fw clean

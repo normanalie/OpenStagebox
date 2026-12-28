@@ -48,4 +48,4 @@ Gain in dB = -2.5 + 2.5 x step, steps 0 to 19, as on the SD8.
 | Module and firmware compared by reading their sources | they agree on every field of this page |
 | Module with the firmware, on an S16, in LV1 | **Hardware**, 2026-12-22 (log of the module 1.0.0.0) |
 | Pair (11, 217) accepted by LV1 | **Hardware**, same run |
-| State after the firmware starts | 0 dB, 48 V off on every input: the firmware does not know the earlier settings of the S16 and replaces them (**Hardware**, console of the firmware) |
+| State after the firmware starts | the settings the S16 had ([how](../../../firmware/targets/s16/README.md#gains-and-48-v-at-start-up)), **Simulated**. With the firmware of commit 63847fb: 0 dB and 48 V off on every input (**Hardware**) |

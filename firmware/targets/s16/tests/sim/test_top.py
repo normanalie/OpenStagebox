@@ -15,6 +15,8 @@ Scénarios (docs/developer/firmware-architecture.md) :
   erreur    OUT +8 (A9-16) : rien sur le réseau, message sur la console
   muet      le MCU n'écrit jamais 0x0E : erreur au bout du délai
   sans-dna  Device DNA illisible : erreur, jamais d'émission
+  s16-chaud comme s16, image chargée sur un S16 déjà allumé : le contrôleur ne renvoie pas ses réglages,
+            ils sont demandés à sa console puis rendus aux cartes (le scénario stg aussi)
   s16-512   comme s16, PLL simulée à 512 x Fs (esclave du word clock) au lieu de 1024 x Fs
   bascule   STG maître d'horloge, deux configurations l'une après l'autre (issue 5) : les paquets
             audio de la première continuent sans trou jusqu'à la date de bascule rendue par
@@ -37,6 +39,8 @@ sys.path.insert(0, os.path.join(ROOT, '..', '..', '..', 'tools', 'diagnostics'))
 import sd8_read
 
 DNA = 0x0123456789abcde                  # SIM_DNA par défaut de rtl/top.v
+# Réglages du contrôleur simulé au démarrage (GAINS de sim/tb_top.v), IN 1 en premier : bit 7 = 48 V
+GAINS = bytes.fromhex('850493000a018c0713800205910b0381')
 C1 = bytes.fromhex('0a0000000001')
 M = bytes.fromhex('001cd1aa0001')
 SLAVE = bytes.fromhex('001cd1bb0001')
@@ -46,8 +50,9 @@ TAG = b'\x81\x00\xe0\x00'
 
 SCENARIOS = {
     's16': ('-DSEL_POS=0', 'S16', 0x36),
+    's16-chaud': ('-DSEL_POS=0 -DHOT -DBOOT_NS=48000000', 'S16', 0x36),
     's16-512': ('-DSEL_POS=0 -DPLL_MUL=512', 'S16', 0x36),
-    'stg': ('-DSEL_POS=2 -DSEL_LATE=0', 'STG', 0x47),
+    'stg': ('-DSEL_POS=2 -DSEL_LATE=0 -DHOT -DBOOT_NS=48000000', 'STG', 0x47),
     'erreur': ('-DSEL_POS=1 -DTAIL_NS=3000000', None, None),
     'muet': ('-DSEL_POS=-1 -DBOOT_NS=8000000 -DTAIL_NS=3000000', None, None),
     'sans-dna': ('-DSEL_POS=0 -DSIM_DNA_ABSENT=1 -DTAIL_NS=3000000', None, None),
@@ -255,6 +260,7 @@ def check_s16(d, sc, v):
     mcu = '-DSEL_POS=-1' not in SCENARIOS[sc][0]
     mul = 512 if 'PLL_MUL=512' in SCENARIOS[sc][0] else 1024
     p11 = bytes((v >> (P11_LOG + 8 * i)) & 0xFF for i in range(256)).split(b'\0')[0].decode('latin-1')
+    ident, hot = SCENARIOS[sc][1], '-DHOT' in SCENARIOS[sc][0]
     want = [('div4 suit le rapport de la PLL (%d x Fs)' % mul, r['div4'] == ['1' if mul == 1024 else '0']),
             ('96 trames TDM en 2 ms (48 kHz)', 95 <= int(r['fs'][0]) <= 97),
             ('MCLK = BCLK, horloges ADC = DAC', r['clocks'] == ['0']),
@@ -269,11 +275,31 @@ def check_s16(d, sc, v):
                   r['pll'] == ['48', '9e86003126e9', '0']),
                  ('resets : tenus avant le bit 28, relâchés après', r['reset'][:2] == ['0', '1']),
                  ('trames du MCU sur P11 (%d débuts d\'octet)' % int(r['tx'][1]), int(r['tx'][1]) >= len(MCU_INIT)),
-                 ('journal de P11 relu par JTAG', p11 == MCU_INIT)]
+                 ('journal de P11 relu par JTAG', p11.startswith(MCU_INIT))]
     else:
         want += [('MCU muet : PLL jamais sélectionnée', r['pll'][0] == '0' and r['pll'][2] == '0'),
                  ('MCU muet : resets tenus', r['reset'][:2] == ['0', '0']),
                  ('MCU muet : journal de P11 vide', p11 == '')]
+    # Préamplis : ce que les cartes ont reçu, réglage après réglage, et l'état final.
+    ev = [(int(a), int(b, 16)) for a, b in (l.split() for l in open(os.path.join(d, 'gains.txt')))]
+    final = bytes(int(x, 16) for x in r['gains'])
+    if ident:
+        goal = bytearray(GAINS)
+        if sc != 'bascule':                  # puis les deux réglages faits par le contrôleur réseau
+            goal[8] = 0x80 & goal[8] | (14 if ident == 'S16' else 17)
+            if ident == 'S16':               # masque complet : seule l'entrée 16 garde son 48 V
+                goal = bytearray(x & 0x7F for x in goal)
+            goal[15] |= 0x80
+        want += [('préamplis : réglages du S16 gardés, sauf ceux du contrôleur réseau (%s)' % final.hex(), final == bytes(goal)),
+                 ('48 V : jamais allumé sans demande', not any(v & 0x80 and not GAINS[i] & 0x80 for i, v in ev if i != 15)),
+                 ('console du contrôleur : %s question' % r['messages'][1], r['messages'][1] == ('1' if hot else '0'))]
+        if not hot:                          # à froid : chaque entrée reçoit ses réglages une seule fois
+            first = [x for i in range(16) for x in [[v for k, v in ev if k == i][:2 if GAINS[i] & 0x80 else 1]]]
+            want.append(('à froid : aucun saut de gain ni de 48 V au démarrage',
+                         first == [[g & 0x7F, g] if g & 0x80 else [g] for g in GAINS] and
+                         (sc != 'bascule' or len(ev) == 16 + sum(g >> 7 for g in GAINS))))
+    elif mcu:
+        want.append(('hors réseau : réglages du S16 gardés', final == GAINS))
     errors = []
     for name, ok in want:
         print('  S16, %-60s %s' % (name, 'conforme' if ok else 'FAUX'))
@@ -307,7 +333,7 @@ def check(d, sc, bench):
         # Ce que le firmware compilé pour l'hôte répond aux mêmes trames
         cmds = ['H 0 0 ' + fr.hex() for _, fr, _ in fl] + ['T 5 1']
         out = subprocess.run([bench, ident, mac.hex()], input='\n'.join(cmds) + '\n', capture_output=True, text=True,
-                             check=True, env={**os.environ, 'SGTEST_DNA': '%x' % DNA}).stdout
+                             check=True, env={**os.environ, 'SGTEST_DNA': '%x' % DNA, 'SGTEST_GAINS': GAINS.hex()}).stdout
         expect = [bytes.fromhex(l[2:]) for l in out.splitlines() if l.startswith('F ')]
         if len(got) < len(expect):
             errors.append('%d trames émises, %d attendues' % (len(got), len(expect)))

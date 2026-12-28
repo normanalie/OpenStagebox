@@ -23,6 +23,7 @@
 module top #(
     parameter RXPHASE = 3,               // instant d'échantillonnage de la réception, voir plus bas
     parameter RSTW = 22,
+    parameter UDIV = 417,                // lignes série du MCU : 38 400 bauds à 16 MHz
     parameter GATE = 16000000)(          // porte de mesure de la PLL, en cycles de 16 MHz
     input fpgaclk,
     output phy0_rclk, output phy0_txen, output [1:0] phy0_txd,
@@ -31,7 +32,7 @@ module top #(
     input phy1_dv, input phy1_err, input [1:0] phy1_rxd,
     output n_phyrst, output phymdc, inout phymdio,
     input spi_clk, input sel0_n, input sel1_n, input spi_mosi, inout spi_miso,
-    input u1tx, input u1rx,
+    input u1tx, output u1rx,
     // PLL audio CS2000 : word clock fourni, port de configuration, horloge restituée
     output pll_in, output pll_cs_n, output pll_din, output pll_sck, input pll_out,
     // convertisseurs : ADC (B6 = IN 1-8, A6 = IN 9-16) et DAC, horloges séparées
@@ -256,16 +257,27 @@ module top #(
 `endif
     pll_mon #(.GATE(GATE)) pm (.clk(clk16), .pll_out(pll_clk), .wclk(wclk), .mon(pll_m));
 
-    // Console du MCU (T11) ; R11 est écoutée aussi, ce qui la garde en entrée sans tirage.
+    // Console du MCU : sorties lues sur T11, question posée sur R11 (gain_watch.v). R11 ne va qu'à une
+    // entrée du MCU et à un connecteur de mise au point.
     // P11 : trames du MCU vers les cartes filles (38 400 bauds).
     wire cap, drck, sel, shift, tdi, tdo;  // BSCAN, chaîne USER1 (plus bas)
     wire [13:0] x;                       // indice du bit de journal demandé par JTAG
     wire [13:0] xn = x + 1'b1;          // bit suivant : adresse de la console (lecture synchrone)
-    wire [8:0] u0ptr, u1ptr; wire [7:0] ferr0, ferr1, u0rd, u1rd;
-    uart_log ul0 (.clk(clk16), .rx(u1tx), .ptr(u0ptr), .ferr(ferr0), .ra(x[10:3]), .rd(u0rd));
-    uart_log ul1 (.clk(clk16), .rx(u1rx), .ptr(u1ptr), .ferr(ferr1), .ra(x[10:3]), .rd(u1rd));
+    wire [8:0] u0ptr; wire [7:0] ferr0, u0rd;
+    wire u0stb, u2stb; wire [7:0] u0d, u2d;
+    uart_log #(.DIV(UDIV)) ul0 (.clk(clk16), .rx(u1tx), .ptr(u0ptr), .ferr(ferr0), .ra(x[10:3]), .rd(u0rd),
+                  .stb(u0stb), .d(u0d));
     wire [8:0] u2ptr; wire [7:0] ferr2, u2rd;
-    uart_log ul2 (.clk(clk16), .rx(u2tx_mcu), .ptr(u2ptr), .ferr(ferr2), .ra(x[10:3]), .rd(u2rd));
+    uart_log #(.DIV(UDIV)) ul2 (.clk(clk16), .rx(u2tx_mcu), .ptr(u2ptr), .ferr(ferr2), .ra(x[10:3]), .rd(u2rd),
+                  .stb(u2stb), .d(u2d));
+
+    // Réglages des 16 préamplis tels que le MCU les tient (trames de P11, ou sa console).
+    wire pg_ask, pg_dump;
+    wire [15:0] pg_known;
+    wire [7:0] pg_frames, pg_rd;
+    wire [3:0] pg_ra;
+    gain_watch #(.DIV(UDIV)) gw (.clk(clk16), .p_stb(u2stb), .p_d(u2d), .c_stb(u0stb), .c_d(u0d), .ask(pg_ask), .tx(u1rx),
+                   .known(pg_known), .frames(pg_frames), .dump(pg_dump), .ra(pg_ra), .rd(pg_rd));
 
     // ---------------------------------------------------------------- Device DNA
     // Lu une fois au démarrage ; le firmware en tire l'adresse MAC (docs/developer/firmware-architecture.md).
@@ -303,7 +315,8 @@ module top #(
              .mb_acks(mb_acks), .jregs(jregs), .adda_frames(adda_frames), .mcu_run(mcu_run),
              .mcu_r0e_n(r0e_n), .dna(dna), .dna_done(dna_done), .led(led),
              .mcu_r0e(r0e), .dbg(cdbg), .con_count(con_count), .con_clk(drck), .con_ra(xn[12:3]), .con_rd(con_rd),
-             .fmeter(fmeter));
+             .fmeter(fmeter), .pg_ask(pg_ask), .pg_ra(pg_ra), .pg_rd(pg_rd),
+             .pg_seen({pg_dump, pg_frames, pg_known}));
 
     // ---------------------------------------------------------------- VU-mètre de façade
     // Motif calculé par le firmware (R_FMETER) ; registre JTAG 3 : bits 7:0 motif forcé, bit 8
@@ -344,7 +357,7 @@ module top #(
         pll_m,                                                       // [1023:992]
         trim,                                                        // [991:968]
         xc1, dc1, ec1, ec0,                                          // [967:936]
-        ferr1, ferr0, 7'h0, u1ptr, 7'h0, u0ptr,                      // [935:888]
+        8'h0, ferr0, 16'h0, 7'h0, u0ptr,                             // [935:888]
         nspi, nbad, nframes, rcount, wcount,                         // [887:808]
         last_rval, last_raddr, last_data, last_addr, r0b, r0e,       // [807:616]
         regs,                                                        // [615:360]
@@ -359,8 +372,8 @@ module top #(
         MAGIC };                                                     // [31:0]
 
     // Chaîne USER1 : HDR bits d'état (photographiés à la capture), puis les journaux lus
-    // directement en mémoire : console du firmware (1024 caractères), lignes série T11, R11 et
-    // P11 (256 caractères chacune). Bit de poids faible en premier.
+    // directement en mémoire : console du firmware (1024 caractères), lignes série T11 et P11 (256
+    // caractères chacune ; 256 octets à zéro entre les deux, place de R11 avant qu'elle soit une sortie). Bit de poids faible en premier.
     reg [34:0] jsr = 0;                  // chaîne USER2, voir plus bas
 `ifdef SIM
     assign sim_dbg = dbg;
@@ -405,7 +418,6 @@ module top #(
     always @* casez (x[13:11])
         3'b0??: lb = con_rd[x[2:0]];
         3'b100: lb = u0rd[x[2:0]];
-        3'b101: lb = u1rd[x[2:0]];
         3'b110: lb = u2rd[x[2:0]];
         default: lb = 1'b0;
     endcase

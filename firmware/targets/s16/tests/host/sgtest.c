@@ -63,6 +63,13 @@ int main(int argc, char **argv)
 #endif
     if (argc > 1 && !strcmp(argv[1], "D")) memcpy(mac, "\x00\x1c\xd1\xfd\x00\x01", 6);
     if (argc > 2) for (int i = 0; i < 6; i++) { unsigned b; sscanf(argv[2] + 2 * i, "%2x", &b); mac[i] = (uint8_t)b; }
+    /* SGTEST_GAINS : 32 chiffres, octets des 16 entrées au démarrage (fw/preamp.c) ; 0 dB par défaut. */
+    const char *g = getenv("SGTEST_GAINS");
+    for (unsigned i = 0; i < SG_NPRE; i++) {
+        unsigned v = 1;
+        if (g) sscanf(g + 2 * i, "%2x", &v);
+        sg_preamp_set(i, v & 0x7f, v >> 7 & 1);
+    }
     sg_init(&dev, mac, id);
     while (fgets(line, sizeof line, stdin)) {
         unsigned st, ms; int pos = 0;
@@ -74,7 +81,7 @@ int main(int argc, char **argv)
             sg_handle(&dev, frame, n, st, ms);
             if (show_preamp) {                           /* message de type 1 : octets des 16 voies */
                 uint32_t w[15];
-                sg_preamp_msg(w);
+                sg_preamp_msg(w, 0);
                 printf("P ");
                 for (int i = 0; i < 16; i++) printf("%02x", (unsigned)(w[2 + i / 4] >> (8 * (i % 4)) & 0xff));
                 putchar('\n');

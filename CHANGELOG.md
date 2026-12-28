@@ -4,6 +4,8 @@ Versions of the three components are independent. Dates are build dates.
 
 ## Unreleased
 
+- S16 firmware: the gains and 48 V of the S16 are read at start-up instead of being replaced by 0 dB without 48 V, and
+  the S16 joins the network only once they are in place. Simulated only.
 - LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Version 1.0.0.0 was
   loaded by LV1 with one S16 on 2026-12-22; 1.0.1.0 is not tried yet.
 - Both LV1 drivers: a preset without gains no longer sets every channel to 0 dB with 48 V off, no gain is given to LV1 before

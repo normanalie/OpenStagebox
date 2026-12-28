@@ -18,13 +18,18 @@
 // et programme la PLL par SEL1, vue bit à bit sur les billes de la PLL ; il pose le bit 28 de
 // 0x0E (resets des cartes) puis émet ses trames d'initialisation sur P11 à 38 400 bauds, que la
 // gateware doit recopier sur C6 et L2 et journaliser ; le banc fait varier A7 et L1 et suit T12.
+// Préamplis : le MCU simulé tient 16 réglages (GAINS), lit la boîte du port A, et n'envoie aux cartes que
+// ce qui change, comme le vrai (48 V une entrée à la fois). Démarrage à froid par défaut : il envoie
+// d'abord tout. HOT : il tournait avant la gateware ; rien n'est renvoyé, sa console répond sur U1TX à
+// la question reçue sur U1RX. BOARDS : réglages reçus par les cartes, mis à zéro par leur reset. Les
+// lignes série vont dix fois plus vite que les vraies (UDIV).
 // La PLL simulée multiplie le word clock par PLL_MUL (1024 : synthèse interne, mesurée sur un
 // S16 ; 512 : esclave, comme sur le SD8) ; les trames TDM sont comptées sur FS.
 `ifndef SEL_POS
 `define SEL_POS 2
 `endif
 `ifndef BOOT_NS
-`define BOOT_NS 5000000
+`define BOOT_NS 22000000
 `endif
 `ifndef TAIL_NS
 `define TAIL_NS 30000000
@@ -32,7 +37,13 @@
 `ifndef PLL_MUL
 `define PLL_MUL 1024
 `endif
+`ifndef GAINS
+`define GAINS 128'h8103_0b91_0502_8013_078c_010a_0093_0485
+`endif
 module tb_top;
+    reg mcu_loop = 0, mcu_stop = 0, mcu_busy = 0;
+    integer fgain;
+    localparam UBIT = 2625;              // 42 périodes de 16 MHz
     reg clk100 = 0; always #5 clk100 = ~clk100;
     reg clk16 = 0; always #31.25 clk16 = ~clk16;
     reg drck = 0, shift = 0;
@@ -41,6 +52,7 @@ module tb_top;
     wire [1:0] txd0, txd1;
     reg dv = 0; reg [1:0] rxd = 0;
     reg sck = 0, sel0_n = 1, sel1_n = 1, mosi = 0;
+    reg u1tx = 1; wire u1rx;
     reg u2tx = 1, ado_rx = 1, da_rx = 1;
     wire ado_tx, da_tx, u2rx, ad_reset, da_reset;
     wire adc_mclk, adc_bclk, adc_fs, dac_mclk, dac_bclk, dac_fs, dac_d0;
@@ -59,12 +71,12 @@ module tb_top;
     always @(posedge pll_in) begin if (tp != 0) per = ($realtime - tp) / (2.0 * `PLL_MUL); tp = $realtime; end
     always begin if (per > 0) #(per) pll_out = ~pll_out; else #1000; end
 
-    top #(.RSTW(6), .GATE(160000)) dut (.fpgaclk(1'b0),
+    top #(.RSTW(6), .UDIV(42), .GATE(160000)) dut (.fpgaclk(1'b0),
         .phy0_rclk(rclk0), .phy0_txen(txen0), .phy0_txd(txd0), .phy0_dv(dv), .phy0_err(1'b0), .phy0_rxd(rxd),
         .phy1_rclk(rclk1), .phy1_txen(txen1), .phy1_txd(txd1), .phy1_dv(1'b0), .phy1_err(1'b0), .phy1_rxd(2'b00),
         .n_phyrst(n_phyrst), .phymdc(mdc), .phymdio(mdio),
         .spi_clk(sck), .sel0_n(sel0_n), .sel1_n(sel1_n), .spi_mosi(mosi), .spi_miso(miso),
-        .u1tx(1'b1), .u1rx(1'b1),
+        .u1tx(u1tx), .u1rx(u1rx),
         .pll_in(pll_in), .pll_cs_n(pll_cs_n), .pll_din(pll_din), .pll_sck(pll_sck), .pll_out(pll_out),
         .adc_mclk(adc_mclk), .adc_bclk(adc_bclk), .adc_fs(adc_fs), .adc_d0(1'b0), .adc_d1(1'b0),
         .dac_mclk(dac_mclk), .dac_bclk(dac_bclk), .dac_fs(dac_fs), .dac_d0(dac_d0),
@@ -158,13 +170,13 @@ module tb_top;
             #300 sel1_n = 1; mosi = 0; #1000;
         end
     endtask
-    // UART2 du MCU : 8N1, 38 400 bauds
+    // UART2 du MCU : 8N1
     task uart(input [7:0] c);
         integer k;
         begin
-            u2tx = 0; #26042;
-            for (k = 0; k < 8; k = k + 1) begin u2tx = c[k]; #26042; end
-            u2tx = 1; #26042;
+            u2tx = 0; #(UBIT);
+            for (k = 0; k < 8; k = k + 1) begin u2tx = c[k]; #(UBIT); end
+            u2tx = 1; #(UBIT);
         end
     endtask
     localparam [8*20-1:0] INIT = "*0R:W018B#*1R:W018B#";
@@ -201,9 +213,83 @@ module tb_top;
         end else begin
             rst_before = ad_reset; #500000 rst_after = ad_reset;
         end
-`ifdef SEL_LATE
-        #(`BOOT_NS + 2000000) mcu_wr(32'h0E, (`SEL_LATE << 14) | 32'h20000);
+        if (`SEL_POS >= 0) mcu_loop = 1;
+    end
+
+    // ---------------------------------------------------------------- préamplis : MCU et cartes
+    reg [7:0] tab [0:15], sent [0:15], board [0:15];
+    integer nbox = 0, nq = 0, m, h, on48;
+    reg [31:0] mbw [0:14];
+    reg [31:0] mbs; reg [15:0] mbc;
+    reg asked = 0, half = 0, late = 0;
+    initial for (m = 0; m < 16; m = m + 1) begin
+        tab[m] = `GAINS >> (8 * m); board[m] = 8'hEE;
+`ifdef HOT
+        sent[m] = tab[m];
+`else
+        sent[m] = 8'h40;
 `endif
+    end
+    task board_frame(input integer n, input [7:0] v);
+        begin
+            uart("*"); uart(n < 8 ? "1" : "0"); uart("G"); uart("0" + (~n & 7)); uart("0");
+            uart("0" + v[6:0] / 10); uart("0" + v[6:0] % 10); uart(v[7] ? "1" : "0"); uart("#");
+            sent[n] = v; if (ad_reset) board[n] = v;
+            $fwrite(fgain, "%0d %02x\n", n, v);
+        end
+    endtask
+    task cons(input [7:0] c0);
+        integer q;
+        begin u1tx = 0; #(UBIT); for (q = 0; q < 8; q = q + 1) begin u1tx = c0[q]; #(UBIT); end u1tx = 1; #(UBIT); end
+    endtask
+    function [7:0] hx(input [3:0] v); hx = v < 10 ? "0" + v : "A" + v - 10; endfunction
+    // console : question reçue sur U1RX
+    reg [7:0] ub; reg [8*13-1:0] uq = 0; integer un;
+    always begin
+        @(negedge u1rx) #(UBIT * 3 / 2) for (un = 0; un < 8; un = un + 1) begin ub[un] = u1rx; #(UBIT); end
+        uq = {uq[8*12-1:0], ub};
+        if (uq == {"r2000017c 40", 8'h0D}) begin asked = 1; nq = nq + 1; end
+    end
+    initial begin
+        fgain = $fopen("gains.txt", "w");
+        wait (mcu_loop);
+        while (!mcu_stop) begin
+            #500000 mcu_busy = 1;
+`ifdef SEL_LATE
+            if (!late && $realtime > `BOOT_NS + 3500000) begin late = 1; mcu_wr(32'h0E, (`SEL_LATE << 14) | 32'h18020000); end
+`endif
+            if (asked) begin
+                asked = 0;
+                for (m = 0; m < 64; m = m + 1) begin
+                    if (m % 16 == 0) begin
+                        for (h = 7; h >= 0; h = h - 1) cons(hx((32'h2000017C + m) >> (4 * h)));
+                        cons(":");
+                    end
+                    cons(" "); cons(hx(m % 4 ? 0 : tab[m / 4][7:4])); cons(hx(m % 4 ? 0 : tab[m / 4][3:0]));
+                    if (m % 16 == 15) begin cons(13); cons(10); end
+                end
+            end
+            mcu_rd(32'h43002, mbs);
+            if (mbs[0]) begin
+                for (m = 0; m < 15; m = m + 1) mcu_rd(32'h42000 + m, mbw[m]);
+                mbc = mbw[1] ^ mbw[1] >> 16;
+                for (m = 2; m < 15; m = m + 1) mbc = mbc - (mbw[m][15:0] ^ mbw[m][31:16]);
+                if (mbw[0][15:0] == 16'h0F01 && mbw[0][31:16] == ~mbc[15:0]) begin
+                    for (m = 0; m < 16; m = m + 1) tab[m] = mbw[2 + m / 4] >> (8 * (m % 4));
+                    nbox = nbox + 1;
+                end else $display("ERREUR : message de préamplis faux");
+                mcu_wr(32'h43002, 1);
+            end
+            for (m = 0; m < 16; m = m + 1)
+                if (tab[m][6:0] != sent[m][6:0] || (sent[m][7] && !tab[m][7])) board_frame(m, {tab[m][7] & sent[m][7], tab[m][6:0]});
+            half = ~half;
+            if (half) begin
+                on48 = -1;
+                for (m = 15; m >= 0; m = m - 1) if (tab[m][7] && !sent[m][7]) on48 = m;
+                if (on48 >= 0) board_frame(on48, tab[on48]);
+            end
+            mcu_busy = 0;
+        end
     end
 
     // ---------------------------------------------------------------- déroulement
@@ -229,11 +315,15 @@ module tb_top;
             n = rx[pos] | rx[pos + 1] << 8;
         end
         #(`TAIL_NS - 2000000);           // laisser tourner le travail périodique (échanges d'horloge)
+        mcu_stop = 1; wait (!mcu_busy); #600000;
         nfs = 0; met_n = 0; #2000000;    // trames TDM et envois vers le VU-mètre sur 2 ms
         fr = $fopen("s16.txt", "w");
         $fwrite(fr, "version %08x\npll %0d %h %0d\ntx %0d %0d\nrx %0d\nreset %b %b %0d\nfs %0d\ndiv4 %0d\nclocks %0d\nmeter %02x %02x %0d\n",
                 ver, pll_bits, pll_rx[47:0], pll_glitch, tx_bad, tx_edges, rx_bad, rst_before, rst_after, rst_diff,
                 nfs, dut.div4, nclk, met_q, dut.fmeter, met_n);
+        $fwrite(fr, "gains");
+        for (i = 0; i < 16; i = i + 1) $fwrite(fr, " %02x", board[i]);
+        $fwrite(fr, "\nmessages %0d %0d\n", nbox, nq);
         $fclose(fr);
         mcu_rd(32'h0F, r0f);
         fr = $fopen("r0f.txt", "w"); $fwrite(fr, "%08x\n", r0f); $fclose(fr);
@@ -241,7 +331,7 @@ module tb_top;
         fj = $fopen("jtag.txt", "w");
         shift = 0; #100 drck = 1; #100 drck = 0; shift = 1;
         for (i = 0; i < 15360; i = i + 1) begin #50 $fwrite(fj, "%b", tdo); drck = 1; #50 drck = 0; end
-        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx); $fclose(fst);
+        $fwrite(fj, "\n"); $fclose(fj); $fclose(ftx); $fclose(fst); $fclose(fgain);
         $display("tb_top : %0d trames injectées, %0d émises", nsent, ntx);
         $finish;
     end

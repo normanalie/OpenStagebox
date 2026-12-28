@@ -4,7 +4,8 @@
 module uart_log #(parameter DIV = 417, parameter AW = 8)(
     input clk, input rx,
     output reg [AW:0] ptr = 0, output reg [7:0] ferr = 0,
-    input [AW-1:0] ra, output [7:0] rd);
+    input [AW-1:0] ra, output [7:0] rd,
+    output stb, output [7:0] d);         // chaque octet reçu, journal plein ou non
 
     reg [7:0] mem [0:(1<<AW)-1];
     integer q;
@@ -20,6 +21,8 @@ module uart_log #(parameter DIV = 417, parameter AW = 8)(
     reg [7:0] sh = 0;
     reg idle = 0;               // la ligne est repassée à 1 depuis le dernier octet
     reg we = 0;
+    assign stb = we;
+    assign d = sh;
     always @(posedge clk) begin
         we <= 0;
         if (n == 0) begin

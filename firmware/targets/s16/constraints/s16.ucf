@@ -53,9 +53,10 @@ NET "pll_clk" TNM_NET = "gpll";
 TIMESPEC "TS_pll" = PERIOD "gpll" 20 ns HIGH 50 %;
 TIMESPEC "TS_c" = FROM "gpll" TO "g16" TIG;
 
-# ---- lignes série du MCU : console (écoute seule)
+# ---- lignes série du MCU : console. R11 (U1RX, entrée flottante du MCU, connecteur de mise au point
+# X5) porte la question de rtl/mcu/gain_watch.v : courant minimal.
 NET "u1tx" LOC = T11 | IOSTANDARD = LVCMOS33;
-NET "u1rx" LOC = R11 | IOSTANDARD = LVCMOS33;
+NET "u1rx" LOC = R11 | IOSTANDARD = LVCMOS33 | DRIVE = 2 | SLEW = SLOW;
 
 # Les domaines 16 MHz (bus du MCU) et 100 MHz (Ethernet) n'échangent que des signaux lents,
 # resynchronisés.
