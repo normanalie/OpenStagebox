@@ -49,7 +49,7 @@ real S16), **Inferred**, **Unknown**.
 | The front-panel level meter is a bar of 8 LEDs behind one 74HC595 driven by the FPGA only: A4 data, B4 shift clock, A3 latch; Q0 = CLIP, Q1 = -3, Q2 = -6, Q3 = -9, Q4 = -12, Q5 = -18, Q6 = -30, Q7 = SIG; its output enable is already active | Inferred (board wiring and original image); LED polarity and order **Measured** on a S16 (forced patterns) |
 | The controller writes the input selected on the front panel in bits 24:18 of register `0x0E` (0-15 = IN 1-16, 16 and above = AES50 channels) and sets bit 17 in headphone pair mode | Inferred; `0xFA000000` with IN 1 selected Verified |
 | When it starts, the controller sends the gain of all 16 inputs to the boards, then switches on the 48 V it remembers, one input every 100 ms; later it sends only what changes | Inferred (its behaviour); one frame per change Verified |
-| R11 is the input of the controller's debug console (its output is T11). It goes only to the controller and to a debug connector; the console can print a part of the controller's memory | Inferred (board wiring, controller behaviour). **Never driven on a real S16 yet**; seen low, not pulled up |
+| R11 is the input of the controller's debug console (its output is T11). It goes only to the controller and to a debug connector; the console can print a part of the controller's memory | Inferred (board wiring, controller behaviour). Driven on one S16, answer read (**Hardware**, 2026-12-28); seen low when free |
 | E4, N4, R2: role unknown | Unknown, left as inputs |
 
 ## What this image does
@@ -123,6 +123,13 @@ the transmit buffer overwrites their first sample. Received packets up to 16 cha
 The JTAG status chain (USER1) is 15,360 bits long. Its first 13,312 bits have the layout of the SD8 target, so
 `tools/diagnostics/sd8_read.py` reads them, except bit 45, which is the PLL ratio in use (1 = R9 / 4) instead of the
 preamplifier output enable. The last 2,048 bits are the P11 log.
+
+### Ethernet timing of port A
+
+An earlier image (commit 7f34c34) received damaged frames because the clock to the PHY depended on the placement. The clocks and
+the transmitted signals are now forced into the I/O blocks, the sampling instant is 5 ns, and each build is checked. JTAG
+register 0 bits 21:20 change the instant and bit 22 releases ball R11, for tests only. Details and test plan:
+[RMII timing](../../../docs/hardware/behringer/s16-rmii-timing.md).
 
 ### The PLL ratio question
 
@@ -229,6 +236,7 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | Test | What it checks (**Simulated**) |
 |---|---|
 | `test-startup` | start-up logic against a model of the controller and the input boards: 24 sets of settings kept, switched on or loaded into a running S16; no other 48 V, no gain jump when switched on; console late or silent, controller late, network cable plugged late, gain turned meanwhile |
+| `test-rmii` | sampling instant against a PHY whose outputs are unknown from 3 to 14 ns after its clock |
 | `test-gains` | gain frames and console answer read from the serial lines, malformed or cut ones refused, exact question sent at 38,400 baud |
 | `test-adda` | PLL at 1024 x Fs then 512 x Fs: ratio detected, 48 frames per ms, MCLK = BCLK, ADC and DAC clocks identical, ADC data on both lines in input order (input k = slot 7 - k), DAC data in output order (output k = slot 7 - k), mid-slot reading, forced ratio |
 | `test-mcu` | version `0x80030002`, mailbox, `0x0E` and `0x0F`, PLL bytes only with `0x0B = 2` |
@@ -241,16 +249,17 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | `test-mode` | mode from the `0x0E` values read on a S16 in ten front panel modes; address from the Device DNA; LED patterns |
 | others | identical to the SD8 target: processor, Ethernet, register bus |
 
-### Resources (ISE 14.7, sources of the change that keeps the start-up gains)
+### Resources (ISE 14.7, sources of the change of the RMII timing)
 
 | Item | Value |
 |---|---|
 | Block RAM | 31 of 32 (the transmit buffer of 16 x 64 dates takes 2); none added by the meter, the wide streams or the start-up gains |
-| Slices, flip-flops | 6,979 of 11,264; 7,547 of 22,528 |
-| 100 MHz domain | 9.856 ns for 10 ns (0.144 ns margin); all constraints met (PLL domain 10.599 ns for 20 ns) |
+| Slices, flip-flops | 6,989 of 11,264; 7,557 of 22,528 |
+| 100 MHz domain | 9.873 ns for 10 ns (0.127 ns margin); all constraints met (PLL domain 12.248 ns for 20 ns) |
 | Processor program | 20,426 of 20,480 bytes |
 | Outputs | 30: the 29 of commit 63847fb plus R11 (2 mA, slow); A6 and B6 are inputs; L1 and A7 stay inputs |
-| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `33ad8623d1a35ad95a28992bbb267bc4ea4c54f5c39c9b5a83db1de081f26a1d` |
+| RMII margins (`check_rmii.py`), slowest and fastest FPGA | receive: setup 0.77 and 7.80 ns, hold 6.80 and 0.47 ns; transmit: 6 ns or more |
+| SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `ec8b6f7bd2c2c4c2f164c7a937b7a157b85375c1be3f9af8643210d05efb5536` |
 
 ## Proposed test of this image
 

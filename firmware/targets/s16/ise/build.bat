@@ -12,6 +12,8 @@ ngdbuild -p %PART% -uc top.ucf top.ngc top.ngd >ngd.log 2>&1 || goto :err
 map -p %PART% -w -o top_map.ncd top.ngd top.pcf >map.log 2>&1 || goto :err
 par -w top_map.ncd top.ncd top.pcf >par.log 2>&1 || goto :err
 trce -v 20 -u 20 top.ncd top.pcf -o top.twr >trce.log 2>&1 || goto :err
+rem Shortest delays, for check_rmii.py.
+trce -v 1 -u 1 -s min top.ncd top.pcf -o top_min.twr >trce_min.log 2>&1 || goto :err
 rem Start-up on the JTAG clock: this image is loaded into the FPGA over JTAG, never written to flash.
 rem DONE driven, compressed bitstream, unused pins pulled down.
 bitgen -w -g StartUpClk:JtagClk -g DriveDone:Yes -g Compress -g UnusedPin:Pulldown top.ncd top.bit top.pcf >bitgen.log 2>&1 || goto :err
