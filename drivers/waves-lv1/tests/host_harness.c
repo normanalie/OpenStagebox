@@ -47,7 +47,7 @@ static u64 sim_tunnel(void *self, const uint8_t *mac, uint32_t proto, uint32_t s
         }
         return 1;
     case 0x10: {
-        uint8_t b[32] = {'S', 'D', '8', 0, 1, 0, 0, 0, 1, 1, 1, 0};
+        uint8_t b[32] = {'S', 'D', '8', 0, 1, 0, 0, 0, 1, 2, 1, 0};
         b[20] = 8; b[21] = 8; b[23] = 19; b[24] = 0xff; b[25] = 0xc0; b[26] = 1;
         memcpy(rx, b, nrx < 32 ? nrx : 32);
         return 1;
