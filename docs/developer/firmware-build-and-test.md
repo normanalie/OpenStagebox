@@ -14,7 +14,8 @@ The tests need no hardware and no Xilinx software. Only the FPGA image needs ISE
 | OpenOCD 0.12 | JTAG diagnostics | `brew install open-ocd`, `apt install openocd` |
 
 OpenStagebox distributes neither ISE nor a licence file. If your RISC-V compiler has another prefix, pass it in
-`CROSS`, trailing hyphen included, for example `CROSS=riscv-none-elf-`.
+`CROSS`, trailing hyphen included, for example `CROSS=riscv-none-elf-`. The S16 program leaves
+about 50 bytes free: build it with GCC 16.1, the version of the released image. Another version may make it too large.
 
 ## Tests
 
@@ -33,6 +34,7 @@ make -C firmware/targets/sd8 help      # list of targets
 | `test-preamp`, `test-audioprog`, `test-servo` | gain mapping and messages, audio configuration, clock tracking |
 | `test-audioswitch` | configuration switch: every audio register write with its sample time, nothing cut before the switch |
 | `test-mac`, `test-audio`, `test-adda`, `test-mcu`, `test-dna` | one test bench per gateware block |
+| `test-rmii` | Ethernet sampling instant against a PHY whose outputs are unknown while they may change |
 | `test-cpu` | same program on the host and on the simulated processor |
 | `test-top` | complete gateware and firmware against a simulated network and controller; `bascule`: packets on the wire across two configuration switches |
 | `test-pont-flash` | read-only flash bridge against a flash model |
@@ -98,10 +100,11 @@ The script prints `BUILD_OK` and leaves `top.bit` in that directory. On `BUILD_F
 
 1. Timing: `top.par` must state that all constraints are met. If not,
    [`par_seed.bat`](../../toolchains/xilinx-ise/par_seed.bat) repeats place and route with another cost table.
-2. Size: [`image_size.py`](../../tools/firmware/image_size.py) prints bytes and pages. The remote script runs it.
+2. Ethernet port: `check_rmii.py`, run by the remote script, must print `RMII: ok`.
+3. Size: [`image_size.py`](../../tools/firmware/image_size.py) prints bytes and pages. The remote script runs it.
    Status 3 means larger than any image proven on hardware (290 pages): do not program it without reading
    [Flash memory](../hardware/behringer/sd8/flash-memory.md).
-3. Run the tests again for the commit that was built.
+4. Run the tests again for the commit that was built.
 
 ## First run on hardware
 

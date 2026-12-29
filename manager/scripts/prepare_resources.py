@@ -2,12 +2,12 @@
 """Assemble the resources embedded in the Manager into an isolated staging folder.
 
     prepare_resources.py                                stage from the default build outputs
-    prepare_resources.py --firmware top.bit --driver "SD8 Control.bundle"
+    prepare_resources.py --firmware sd8.bit --firmware s16.bit --driver "SD8 Control.bundle"
     prepare_resources.py --check                        verify an existing staging folder only
 
 Sources of truth:
-  firmware   build output of firmware/targets/sd8, or the released file given with --firmware or found
-             in the folder named by OPENSTAGEBOX_ARTIFACTS
+  firmware   build outputs of firmware/targets/, or the released files given with --firmware (once per model) or
+             found in the folder named by OPENSTAGEBOX_ARTIFACTS
   driver     build output of drivers/waves-lv1 (make driver TARGET=waves-lv1), or --driver
   the rest   manager/resources, tracked: icons, device definitions, manifests
 
@@ -36,12 +36,14 @@ from openstagebox.platform.paths import STAGED  # noqa: E402
 
 TRACKED = ROOT / "resources"
 ALLOWED = {
-    *(f"assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png")),
+    *(f"assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png", "s16_soundgrid.png")),
     *(f"devices/{n}.json" for n in ("sd8", "sd16", "s16", "s32", "dl8", "dl16", "dl32")),
-    "manifests/factory-sd8.json", "manifests/firmware-sd8-1.1.1.json", "manifests/driver-waves-lv1-1.1.1.0.json",
+    "manifests/factory-sd8.json", "manifests/factory-s16.json", "manifests/firmware-sd8-1.1.2.json",
+    "manifests/firmware-s16-1.1.1.json", "manifests/driver-waves-lv1-sd8-1.1.2.0.json",
+    "manifests/driver-waves-lv1-s16-1.0.1.0.json",
 }
-DRIVER_BUILD = REPO / "drivers/waves-lv1/build/bundle/SD8 Control.bundle"
-FIRMWARE_BUILD = REPO / "build/firmware/sd8/ise/top.bit"
+DRIVER_BUILDS = REPO / "drivers/waves-lv1/build"          # bundle/SD8 Control.bundle, s16/bundle/S16 Control.bundle
+FIRMWARE_BUILDS = {"behringer-sd8": REPO / "build/firmware/sd8/ise/top.bit", "behringer-s16": REPO / "build/firmware/s16/ise/flash.bit"}
 # Second barrier: names that must never be embedded, whatever the lists say.
 FORBIDDEN_NAMES = re.compile(r"(behringer|midas).*firmware|mcu_app|fpga_xc3s|fpga_lfe5"
                              r"|\.(pcap|pcapng|key|pem|pfx|p12|raw|log|c|h|v|i64|gpr|zip|exe)$", re.I)
@@ -66,10 +68,10 @@ def stage_tracked(res: Path) -> None:
         shutil.copyfile(TRACKED / rel, res / rel)
 
 
-def find_firmware(p, explicit: Path | None) -> Path:
+def find_firmware(p, explicit: list[Path]) -> Path:
     """The file that has the pinned hash, among the known places."""
     folder = os.environ.get("OPENSTAGEBOX_ARTIFACTS")
-    places = [explicit] if explicit else [*([Path(folder) / Path(p.path).name] if folder else []), FIRMWARE_BUILD]
+    places = explicit or [*([Path(folder) / Path(p.path).name] if folder else []), FIRMWARE_BUILDS[p.device]]
     for f in places:
         if f.is_file() and sha256_file(f) == p.sha256:
             return f
@@ -78,7 +80,7 @@ def find_firmware(p, explicit: Path | None) -> Path:
          "OPENSTAGEBOX_ARTIFACTS; a new build needs its own reviewed manifest.")
 
 
-def stage_firmware(res: Path, explicit: Path | None) -> None:
+def stage_firmware(res: Path, explicit: list[Path]) -> None:
     for p in Registry(res).firmware:
         source = find_firmware(p, explicit)
         p.file.parent.mkdir(parents=True, exist_ok=True)
@@ -89,8 +91,10 @@ def stage_firmware(res: Path, explicit: Path | None) -> None:
 def stage_driver(res: Path, source: Path, accept: bool) -> None:
     if not source.is_dir():
         fail(f"{source} not found: run `make driver TARGET=waves-lv1` first")
-    name = next(p.name for p in (res / "manifests").glob("driver-waves-lv1-*.json"))
-    d = json.loads((res / "manifests" / name).read_text("utf-8"))
+    name, d = next(((p.name, d) for p in (res / "manifests").glob("driver-waves-lv1-*.json")
+                    if (d := json.loads(p.read_text("utf-8")))["bundle"] == source.name), (None, None))
+    if not d:
+        fail(f"no manifest for {source.name}")
     files = tree_hashes(source)
     if files.keys() != d["files"].keys():
         fail(f"unexpected bundle content: {sorted(files.keys() ^ d['files'].keys())}")
@@ -109,7 +113,7 @@ def stage_driver(res: Path, source: Path, accept: bool) -> None:
 def check(res: Path) -> None:
     """Everything the release depends on. Stops at the first problem."""
     reg = Registry(res)
-    factory = {h for r in reg.factory["releases"] for h in r["sha256"].values()}
+    factory = {h for f in reg.factory.values() for r in f["releases"] for h in r["sha256"].values()}
     wanted = ALLOWED | {INDEX} | {p.path for p in reg.firmware} | {f"{p.path}/{f}" for p in reg.drivers for f in p.files}
     for p in sorted(res.rglob("*")):
         if not p.is_file():
@@ -144,7 +148,7 @@ def check(res: Path) -> None:
         m = re.search(rb'<version value="([0-9.]+)"/>', wfi)
         if not m or m[1].decode() not in p.compatible_firmware:
             fail(f"{p.id}: the firmware version announced to LV1 is not a compatible one")
-        print(f"ok  {p.id}: {len(p.files)} files, LV1 {', '.join(p.validated_lv1_versions)}")
+        print(f"ok  {p.id}: {len(p.files)} files, tried with LV1 {', '.join(p.validated_lv1_versions) or '(none)'}")
     for p in reg.firmware:
         if not any(reg.compatible(p, d) for d in reg.drivers):
             fail(f"{p.id}: no compatible driver")
@@ -158,8 +162,8 @@ def write_index(res: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--firmware", type=Path, help="released gateware (.bit)")
-    ap.add_argument("--driver", type=Path, default=DRIVER_BUILD, help="compiled LV1 module (.bundle folder)")
+    ap.add_argument("--firmware", type=Path, action="append", help="released gateware (.bit), once per model")
+    ap.add_argument("--driver", type=Path, action="append", help="compiled LV1 module (.bundle folder), once per module")
     ap.add_argument("--accept-driver", action="store_true", help="pin the hashes of a new, reviewed driver build")
     ap.add_argument("--stage", type=Path, default=Path(os.environ.get("OPENSTAGEBOX_RESOURCES") or STAGED),
                     help="staging folder (replaced)")
@@ -172,8 +176,9 @@ def main() -> None:
             fail(f"resource index out of date: {bad}")
         return
     stage_tracked(res)
-    stage_firmware(res, a.firmware)
-    stage_driver(res, a.driver, a.accept_driver)
+    stage_firmware(res, a.firmware or [])
+    for source in a.driver or [DRIVER_BUILDS / "bundle/SD8 Control.bundle", DRIVER_BUILDS / "s16/bundle/S16 Control.bundle"]:
+        stage_driver(res, source, a.accept_driver)
     check(res)
     write_index(res)
 

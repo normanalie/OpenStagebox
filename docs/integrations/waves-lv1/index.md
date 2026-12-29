@@ -1,13 +1,16 @@
 # Waves eMotion LV1 integration
 
 LV1 controls SoundGrid devices through I/O modules: one folder per device family, each with a Windows DLL that LV1
-loads at start-up. OpenStagebox adds **one** such module, "SD8 Control", for the SD8.
+loads at start-up. OpenStagebox adds **one** such module, "SD8 Control", for the SD8. A second one, "S16 Control", is
+experimental and was tried with one S16: see
+[its status](../../../drivers/waves-lv1/README.md#s16-control). This page describes the SD8 module.
 
 | Page | Content |
 |---|---|
 | [Driver development](driver-development.md) | build, tests, artwork |
 | [Bundle format](bundle-format.md) | files of `SD8 Control.bundle` |
 | [SD8 tunnel](../../protocols/soundgrid/sd8-tunnel.md) | protocol between the module and the firmware |
+| [S16 tunnel](../../protocols/soundgrid/s16-tunnel.md) | protocol between the S16 module and the firmware |
 | [Installation](../../user/installation.md) | user guide |
 
 ## What is added, and what is not touched
@@ -55,9 +58,9 @@ Behaviour:
 
 | Item | Value |
 |---|---|
-| Module version | 1.1.1.0 |
+| Module version | 1.1.2.0 |
 | Tunnel version | 1 |
-| Matching firmware | 1.1.1 |
+| Matching firmware | 1.1.2 |
 | LV1 tried | 16.5.267.371, Windows 11 x64. **No other version has been tried** |
 
 OpenStagebox Manager accepts other 16.5 builds after an explicit confirmation, and refuses other releases.
@@ -73,6 +76,7 @@ SD8 from LV1: the package contains only a blank image, and the firmware refuses 
 | Module 1.0.1.1 loaded by LV1: attachment, gain, 48 V, clock | **Verified** |
 | Module 1.1.1.0 (only the version differs) loaded by LV1 | **Verified**, 2026-12-18 |
 | Public build, with the Behringer front panel picture | 1.0.1.1: **same SHA-256** as the module loaded by LV1; 1.1.1.0: 2 bytes differ, the module version |
+| Module 1.1.2.0: settings made during an exchange or while the SD8 connects | the settings themselves: **Software**, with a simulated SD8. Module loaded by LV1 with a real SD8, gains from -2.5 to 45 dB: **Verified**, 2026-12-29 |
 | Meters in the panel, with a real SD8 | not recorded |
 | Touch on a real touch screen | not tried; the contact logic is tested without a screen |
 | Two or more SD8 on one network | not tried |

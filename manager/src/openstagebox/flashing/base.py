@@ -19,8 +19,10 @@ class WriteReport:
 
 @dataclass(frozen=True)
 class Image:
-    """Data ready for a backend. `controller` is only ever an unmodified manufacturer file."""
+    """Data ready for a backend. `device` is the id of the only model this image may be written to: images of different
+    models can be made for the same FPGA. `controller` is only ever an unmodified manufacturer file."""
     fpga: bytes
+    device: str
     controller: bytes | None = None
 
 

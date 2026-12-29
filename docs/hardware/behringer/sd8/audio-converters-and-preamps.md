@@ -16,10 +16,17 @@ Labels are defined in the [hardware overview](index.md). Sources:
 | FSYNC | high for one BCLK at the start of the frame | **Verified** |
 | First data bit | one BCLK after the rising edge of FSYNC | **Verified**, **External** |
 | DAC data and FSYNC | change on the falling edge of BCLK | **Verified** |
-| ADC sampling point | end of the bit cell, just before the next falling edge | **Verified** |
+| ADC sampling point | middle of the bit cell | **Verified** by measurement, see below |
 
-The frame format worked at the first attempt. Alternatives (no one-bit delay, mid-cell sampling, MCLK at 512 x Fs)
-remain selectable over JTAG for diagnosis.
+The frame format worked at the first attempt. Alternatives (no one-bit delay, sampling at the end of the bit cell,
+MCLK at 512 x Fs) remain selectable over JTAG for diagnosis.
+
+Until 2026-12-20 the ADC was sampled at the end of the bit cell, just before the next falling edge. Audio passed, but
+some bits were misread depending on the signal: low-level sines came out stepped, with mostly even harmonics. With
+pink noise from an analyser through input 5 and output 1, the mean coherence from 100 Hz to 10 kHz was 0.70 when
+sampling at the end of the cell and 0.99 in the middle, repeated in both directions on one unit (**Verified**). The
+output side was clean with a digital square wave sent straight to the DAC. Images built before this change have the
+fault.
 
 ### Channel order
 

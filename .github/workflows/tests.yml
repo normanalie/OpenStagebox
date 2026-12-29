@@ -12,7 +12,23 @@ jobs:
       - run: python3 scripts/check_publication.py && python3 scripts/check_publication.py --history && python3 scripts/check_links.py
       - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf mingw-w64
       - run: make driver TARGET=waves-lv1
-      - run: make test-firmware CROSS=riscv64-unknown-elf-
+      - run: make -C drivers/waves-lv1 s16
+      - run: make -C firmware/targets/sd8 test CROSS=riscv64-unknown-elf-
+  # The S16 program leaves about 50 bytes free: use the compiler of the released image, pinned here.
+  firmware-s16:
+    runs-on: ubuntu-latest
+    env:
+      URL: https://github.com/earlephilhower/pico-quick-toolchain/releases/download/5.0.0/x86_64-linux-gnu.riscv32-unknown-elf-78c24be.260719.tar.gz
+      SHA256: efa35f24e7e86909a760b2508165a1886014dbb2bb752b7d19b212cd0941e735
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Install the pinned RISC-V compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gcc.tar.gz" "$URL"
+          echo "$SHA256  $RUNNER_TEMP/gcc.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/gcc" && tar -xzf "$RUNNER_TEMP/gcc.tar.gz" -C "$RUNNER_TEMP/gcc" --strip-components=1
+      - run: make -j4 -C firmware/targets/s16 test CROSS="$RUNNER_TEMP/gcc/bin/riscv32-unknown-elf-"
   manager:
     strategy:
       matrix: {os: [windows-latest, macos-latest]}

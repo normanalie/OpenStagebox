@@ -36,6 +36,11 @@ CATALOG: dict[str, _Entry] = {
         "No stagebox in USB update mode was found on this computer.",
         _BOOTLOADER_STEPS + "\nA stagebox that was switched on before the cable was connected is not visible.",
     ),
+    "OTHER_STAGEBOX": _Entry(
+        "Another model is connected",
+        "The connected stagebox is not the model selected in this Manager.",
+        "Choose the connected model in the Stagebox list, or connect the selected one.",
+    ),
     "MULTIPLE_DEVICES": _Entry(
         "Several stageboxes are connected",
         "More than one stagebox is in USB update mode.",
@@ -92,8 +97,8 @@ CATALOG: dict[str, _Entry] = {
     ),
     "FACTORY_FILE_INVALID": _Entry(
         "This is not a recognised factory firmware file",
-        "The selected file is not one of the official Behringer SD8/SD16 updates known to this Manager.",
-        "Download “SD8/SD16 Firmware 3.1” from the Behringer website and select the .zip or the .exe it contains.",
+        "The selected file is not an official Behringer 3.1 update made for the selected stagebox.",
+        "Download the 3.1 firmware of this stagebox from the Behringer website and select the .zip or the .exe it contains.",
     ),
     "FACTORY_UNAVAILABLE": _Entry(
         "Factory firmware not available for this stagebox",
@@ -150,7 +155,7 @@ CATALOG: dict[str, _Entry] = {
     "DRIVER_ROLLBACK_FAILED": _Entry(
         "The LV1 driver folder needs attention",
         "Writing the driver files failed, and the previous files could not be put back automatically.",
-        "Do not start LV1. Run “Install Waves LV1 I/O driver” again. The previous files are in the backups folder.",
+        "Do not start LV1. Install the driver again. The previous files are in the backups folder.",
         "The driver folder may be incomplete.",
     ),
     "DRIVER_NOT_INSTALLED": _Entry(

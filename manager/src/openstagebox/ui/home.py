@@ -2,26 +2,24 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QGridLayout, QHBoxLayout, QRadioButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QRadioButton, QScrollArea,
+                               QVBoxLayout, QWidget)
 
 from ..core.errors import ManagerError
 from ..operations.driver import OPERATIONS
 from ..operations.firmware import describe_record
+from ..operations.models import MODELS
 from ..platform import system
 from ..platform.paths import resource_root
 from . import theme
-from .widgets import (ActionBar, Facts, StageboxPicture, StatusRow, button, content, hint, label, line, mono, page_layout,
-                      section)
+from .widgets import (ActionBar, Facts, StageboxPicture, StatusRow, button, clear, content, hint, label, line, mono,
+                      page_layout, row, section)
 
-HOW_TO_CONNECT = ("1. Switch the stagebox off.\n2. Connect its USB port to this computer.\n"
-                  "3. Switch it on with the cable connected.")
-HOW_MORE = "A stagebox that was already on when the cable was connected is not visible."
-# id, group, explanation (tooltip), label of the action button
-OPTIONS = (("install-firmware", "Stagebox firmware", "Turn the SD8 into a SoundGrid stagebox.", "Install firmware"),
+# id, group, explanation (tooltip; empty: the one of the model), label of the action button
+OPTIONS = (("install-firmware", "Stagebox firmware", "", "Install firmware"),
            ("restore-factory", "Stagebox firmware", "Return the stagebox to its factory software.", "Restore firmware"),
-           ("install-driver", "Waves LV1 driver", "Add the SD8 to your existing LV1 installation.", "Install driver"),
-           ("uninstall-driver", "Waves LV1 driver", "Restore the original LV1 configuration.", "Uninstall driver"))
+           ("install-driver", "Waves LV1 driver", "Add the stagebox to your existing LV1 installation.", "Install driver"),
+           ("uninstall-driver", "Waves LV1 driver", "Remove the module of the stagebox from LV1.", "Uninstall driver"))
 HARDWARE = ("Hardware compatibility", ("Stagebox detected", "Model and hardware revision", "Controller firmware"))
 LV1 = ("Waves LV1 compatibility", ("Waves LV1 detected", "LV1 version", "Access to the modules folder"))
 CLOSED = ("LV1 closed", ("LV1 closed",))
@@ -43,6 +41,7 @@ class HomePage(QWidget):
     start = Signal(str)                 # operation id
     lv1_folder = Signal(str)
     choose_device = Signal()
+    model_changed = Signal()
 
     def __init__(self, services, worker):
         super().__init__()
@@ -52,10 +51,16 @@ class HomePage(QWidget):
         body, lay = content(spacing=theme.S3)
         outer.addWidget(body, 1)
 
-        # 1. device identification
+        # 1. model, then device identification
+        self.model = QComboBox()
+        self.model.setAccessibleName("Stagebox model")
+        for m in MODELS.values():
+            self.model.addItem(m.name, m.id)
+        self.model.activated.connect(self._choose_model)
+        lay.addLayout(row(label("Stagebox", "key", wrap=False), self.model, None))
         dev = QHBoxLayout()
         dev.setSpacing(theme.S4)
-        self.picture = StageboxPicture(resource_root() / "assets" / "sd8_soundgrid.png")
+        self.picture = StageboxPicture()
         dev.addWidget(self.picture, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(theme.S1)
@@ -68,7 +73,7 @@ class HomePage(QWidget):
         self.device_area = QWidget()
         self.device_area.setLayout(dev)
         rows = self.fontMetrics().lineSpacing() * (len(DEVICE_KEYS) + 1) + theme.S1 * len(DEVICE_KEYS) + 6
-        self.device_area.setMinimumHeight(max(self.picture.height(), rows))     # no jump between states
+        self.device_area.setMinimumHeight(max(70, rows))       # no jump between states or models
         lay.addWidget(self.device_area)
         lay.addWidget(line())
 
@@ -82,9 +87,9 @@ class HomePage(QWidget):
         ops, ops_lay = section("Operation", spacing=theme.S1)
         self.group = QButtonGroup(self)
         self.cards, self._targets = {}, {}
-        shown = [o for o in OPTIONS if not (o[0].endswith("-driver") and services.locator.platform != "win32")]
+        shown = [o for o in OPTIONS if not ("-driver" in o[0] and services.locator.platform != "win32")]
         heading = None
-        for op_id, group, detail, _ in shown:            # the LV1 driver exists for Windows only
+        for op_id, group, _, _ in shown:                 # the LV1 driver exists for Windows only
             if group != heading:
                 heading = group
                 g = label(group, "key")
@@ -92,11 +97,11 @@ class HomePage(QWidget):
                 ops_lay.addWidget(g)
             b = QRadioButton(OPERATIONS[op_id].title)
             b.operation_id = op_id
-            hint(b, detail)
             self.group.addButton(b)
             self.cards[op_id] = b
             ops_lay.addWidget(b)
-            target = self._target_line(op_id)
+            target = QWidget()
+            QVBoxLayout(target).setContentsMargins(22, 0, 0, theme.S1)
             ops_lay.addWidget(target)
             self._targets[op_id] = target
         ops_lay.addStretch(1)
@@ -126,22 +131,38 @@ class HomePage(QWidget):
 
         self.cards["install-firmware"].setChecked(True)
         self.group.buttonToggled.connect(lambda b, on: self.recheck() if on else None)
-        self._show_targets()
+        self.show_model()
         self._show_checks(None)
 
     @property
     def selected(self) -> str:
         return self.group.checkedButton().operation_id
 
-    def _target_line(self, op_id: str) -> QWidget:
+    def _choose_model(self) -> None:
+        """Another model: other package, other instructions, other checks. Nothing is written by this choice."""
+        self.s.choose_model(self.model.currentData())
+        self.show_model()
+        self.model_changed.emit()
+
+    def show_model(self) -> None:
+        """Everything on this page that depends on the model alone."""
+        m = MODELS[self.s.model]
+        self.model.setCurrentIndex(self.model.findData(m.id))
+        self.picture.load(resource_root() / "assets" / m.picture, m.picture_text)
+        for op_id, _, detail, _ in OPTIONS:
+            if op_id in self.cards:
+                hint(self.cards[op_id], detail or m.purpose)
+                clear(self._targets[op_id].layout())
+                self._targets[op_id].layout().addLayout(self._target_line(op_id))
+        self._show_targets()
+
+    def _target_line(self, op_id: str) -> QHBoxLayout:
         """What the operation writes, under its radio button: real package data only."""
-        w = QWidget()
-        lay = QHBoxLayout(w)
-        lay.setContentsMargins(22, 0, 0, theme.S1)
+        lay = QHBoxLayout()
         lay.setSpacing(theme.S2)
         reg = self.s.registry
-        if op_id == "install-firmware" and reg.firmware:
-            p = reg.firmware[0]
+        if op_id == "install-firmware":
+            p = reg.firmware_of(self.s.model)
             lay.addWidget(label(p.label, "secondary", wrap=False))
             code = mono(f"SHA-256 {p.sha256[:12]}")
             code.setProperty("role", "secondary")
@@ -150,11 +171,12 @@ class HomePage(QWidget):
         elif op_id == "install-driver":
             p = self.s.driver.package
             lay.addWidget(label(p.label, "secondary", wrap=False))
-            lay.addWidget(label("for LV1 " + ", ".join(p.validated_lv1_versions), "secondary", wrap=False))
+            tried = ", ".join(p.validated_lv1_versions)
+            lay.addWidget(label(f"for LV1 {tried or p.accepted_lv1_release}", "secondary", wrap=False))
         elif op_id == "restore-factory":
-            lay.addWidget(label("Select the official Behringer/Midas upate file in the next step", "secondary"))
+            lay.addWidget(label("Select the official Behringer update file in the next step", "secondary"))
         lay.addStretch(1)
-        return w
+        return lay
 
     def _show_targets(self) -> None:
         for op_id, w in self._targets.items():
@@ -164,11 +186,14 @@ class HomePage(QWidget):
 
     def show_devices(self, devices, error: ManagerError | None) -> None:
         self._devices = (devices, error)
+        model = MODELS[self.s.model]
+        others = [d for d in devices or () if self.s.other_model(d)]
+        devices = [d for d in devices or () if not self.s.other_model(d)]
         one = None
         if devices:
             one = next((d for d in devices if d.key == self.s.selected_key), devices[0] if len(devices) == 1 else None)
         self.picture.set(bool(one and not one.problem))
-        hint(self.device_area, "" if devices or error else HOW_MORE)
+        hint(self.device_area, "" if devices or error else model.connect_more)
         if one:
             problem = ManagerError(one.problem) if one.problem else None
             self.dev_title.setText(one.name)
@@ -179,7 +204,7 @@ class HomePage(QWidget):
                  ("ok", "Connected, USB update mode")),
                 ("Hardware", one.revision.name if one.revision else "Revision not supported"),
                 ("Firmware", describe_record(record)),
-                ("Controller", ("mono", one.controller_version or "Unknown")),
+                ("Controller", ("mono", one.controller_version) if one.controller_version else "Not reported over USB"),
                 ("USB", ("mono", f"{raw.vid:04X}:{raw.pid:04X}  {raw.serial or 'no serial'}")),
             ])
         elif devices:
@@ -189,15 +214,19 @@ class HomePage(QWidget):
         elif error:
             self.dev_title.setText(error.title)
             self.dev_facts.set([("Connection", ("blocked", "USB error")), ("Next", error.next_steps)])
+        elif others:
+            self.dev_title.setText(f"{others[0].name} connected")
+            self.dev_facts.set([("Connection", ("warning", f"{model.name} is selected. Nothing can be written to the other model.")),
+                                ("Select", f"Choose {others[0].name} in the list above, or connect the {model.short}.")])
         else:
-            self.dev_title.setText("No stagebox detected")
-            self.dev_facts.set([("Connection", ("muted", "Not detected")), ("Connect", HOW_TO_CONNECT)])
+            self.dev_title.setText(f"No {model.short} detected")
+            self.dev_facts.set([("Connection", ("muted", "Not detected")), ("Connect", model.connect)])
 
     def show_lv1(self, info, error: ManagerError | None) -> None:
         """Last part of a refresh: run the checks again only if something changed."""
         self._lv1 = (info, error)
         devices, dev_error = self._devices or ((), None)
-        seen = (self.s.selected_key, tuple((d.key, d.problem) for d in devices or ()), str(dev_error), str(info), str(error))
+        seen = (self.s.model, self.s.selected_key, tuple((d.key, d.problem) for d in devices or ()), str(dev_error), str(info), str(error))
         if seen != self._seen:
             self._seen = seen
             self.recheck()
@@ -207,7 +236,8 @@ class HomePage(QWidget):
         self._seen = None
 
     def set_enabled(self, on: bool) -> None:
-        """No other operation can be chosen while one runs."""
+        """No other operation or model can be chosen while one runs."""
+        self.model.setEnabled(on)
         for b in self.cards.values():
             b.setEnabled(on)
 
@@ -271,7 +301,7 @@ class HomePage(QWidget):
         if error:
             return self.bar.say(error.title, "blocked")
         if no_device and not ready:
-            return self.bar.say("Connect a stagebox in USB update mode.")
+            return self.bar.say(f"Connect the {MODELS[self.s.model].short} in USB update mode.")
         if not ready:
             return self.bar.say(plan.error.title if plan.error else "Not ready.", "blocked")
         self.bar.say(f"Ready: {OPERATIONS[self.selected].title}." + (f" {warned} warning{'s' if warned > 1 else ''}."

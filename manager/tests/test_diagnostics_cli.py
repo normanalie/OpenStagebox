@@ -14,7 +14,7 @@ def test_report_contains_the_facts_and_no_home_folder(services, monkeypatch, tmp
     assert data["embedded_resources"] == "all hashes match"
     assert data["stageboxes"][0]["revision"] == "A" and data["waves_lv1"]["driver"] == "absent"
     text = report.render(data)
-    assert str(tmp_path) not in text and services.registry.firmware[0].sha256[:16] in text
+    assert str(tmp_path) not in text and services.registry.firmware_of("behringer-sd8").sha256[:16] in text
 
 
 def test_damaged_state_file_does_not_block(tmp_path):

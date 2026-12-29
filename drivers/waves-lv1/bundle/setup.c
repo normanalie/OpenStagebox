@@ -37,9 +37,15 @@ __asm__(".section .rdata,\"dr\"\n"
         ".text\n");
 extern const unsigned char paquet_debut[];
 
-#define BUNDLE "SD8 Control.bundle"
-#define ANCIEN "SD8 Espion.bundle"
-#define JOURNAUX "SD8 Control"
+/* Appareil : SD8 par défaut ; le Makefile donne -DNOM='"S16"' -DJOURNAL='"s16"' pour le S16. */
+#ifndef NOM
+#define NOM "SD8"
+#define JOURNAL "sd8"
+#endif
+#define MODULE NOM " Control"
+#define BUNDLE MODULE ".bundle"
+#define ANCIEN NOM " Espion.bundle"
+#define JOURNAUX MODULE
 
 static char modules[MAX_PATH], notre[MAX_PATH], ancien[MAX_PATH], journaux[MAX_PATH];
 
@@ -85,7 +91,7 @@ static void dernier_journal(void)
 {
     char motif[MAX_PATH];
     printf("Logs: %s\\\n", journaux);
-    snprintf(motif, sizeof motif, "%s\\sd8_*.log", journaux);
+    snprintf(motif, sizeof motif, "%s\\" JOURNAL "_*.log", journaux);
     WIN32_FIND_DATAA f;
     HANDLE h = FindFirstFileA(motif, &f);
     char dernier[MAX_PATH] = "";
@@ -175,7 +181,7 @@ static int demander(int a_jour)
 {
     char l[32];
     for (;;) {
-        printf("\nSD8 Control is already installed (%s).\n", a_jour ? "up to date" : "different version");
+        printf("\n" MODULE " is already installed (%s).\n", a_jour ? "up to date" : "different version");
         printf("  [U] Update%s\n  [R] Remove (uninstall)\n  [C] Cancel\nChoice: ", a_jour ? " (reinstall)" : "");
         fflush(stdout);
         if (!fgets(l, sizeof l, stdin)) return 'c';
@@ -203,10 +209,10 @@ static int executer(int argc, char **argv)
     snprintf(notre, sizeof notre, "%s\\" BUNDLE, modules);
     snprintf(ancien, sizeof ancien, "%s\\" ANCIEN, modules);
     snprintf(journaux, sizeof journaux, "%s\\" JOURNAUX, pd);
-    printf("SD8 Control setup\nModules folder: %s\n", modules);
+    printf(MODULE " setup\nModules folder: %s\n", modules);
     if (verif) {
         int dif = 0, n = parcourir(0, &dif);
-        printf("SD8 Control: %d files, %s\n", n, dif ? "not installed or different" : "installed, up to date");
+        printf(MODULE ": %d files, %s\n", n, dif ? "not installed or different" : "installed, up to date");
         if (existe(ancien)) printf("Warning: the old spy module is still present.\n");
         dernier_journal();
         return dif ? 1 : 0;
@@ -236,7 +242,7 @@ static int executer(int argc, char **argv)
         return 1;
     }
     if (desinstaller) {
-        printf(avant ? "SD8 Control uninstalled. Restart LV1.\n" : "SD8 Control was not installed.\n");
+        printf(avant ? MODULE " uninstalled. Restart LV1.\n" : MODULE " was not installed.\n");
         return 0;
     }
     if (!existe(modules)) {
@@ -246,7 +252,7 @@ static int executer(int argc, char **argv)
     CreateDirectoryA(notre, NULL);
     int n = parcourir(1, NULL);
     if (n < 0) return 1;
-    printf("SD8 Control %s (%d files). Restart LV1.\n", avant ? "updated" : "installed", n);
+    printf(MODULE " %s (%d files). Restart LV1.\n", avant ? "updated" : "installed", n);
     dernier_journal();
     return 0;
 }

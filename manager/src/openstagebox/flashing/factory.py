@@ -1,7 +1,7 @@
 """Original Behringer firmware, read from the official updater the user selects.
 
 Nothing from Behringer is embedded: only the SHA-256 of the official payloads is known
-(resources/manifests/factory-sd8.json). A file is accepted when both payloads match, so a modified
+(resources/manifests/factory-*.json, one per model). A file is accepted when both payloads match, so a modified
 or unknown updater is refused.
 """
 from __future__ import annotations
@@ -70,7 +70,7 @@ def _updaters(path: Path):
 
 
 def load(path: Path, known: dict) -> FactoryFirmware:
-    """Read and validate an official updater for a revision A SD8."""
+    """Read and validate an official updater of one model (`known`: its factory-*.json)."""
     reason = "no updater program in this file"
     try:
         for pe in _updaters(path):
@@ -88,7 +88,7 @@ def load(path: Path, known: dict) -> FactoryFirmware:
                 if got == release["sha256"]:
                     log.info("factory firmware %s recognised in %s", release["version"], path.name)
                     return FactoryFirmware(release["version"], release["controller_version"],
-                                           Image(parts["fpga"], parts["controller"]), path.name)
+                                           Image(parts["fpga"], known["device"], parts["controller"]), path.name)
             reason = f"unknown content: {got}"
     except (OSError, ValueError, zipfile.BadZipFile) as e:
         reason = repr(e)

@@ -13,6 +13,7 @@ from .. import APP_NAME, __version__
 from ..core.errors import ManagerError
 from ..diagnostics import log as logs
 from ..operations.driver import lv1_compatibility
+from ..operations.models import MODELS
 from ..operations.services import Services
 from ..platform import system
 from ..platform.paths import DataPaths, resource_root, user_guide
@@ -53,6 +54,7 @@ class MainWindow(QMainWindow):
         self.operation.finished.connect(self.open_home)
         self.operation.diagnostics.connect(self.advanced.export)
         self.home.choose_device.connect(self.open_advanced)
+        self.home.model_changed.connect(self.refresh)
         self.advanced.closed.connect(self.open_home)
         self.advanced.rescan.connect(self.refresh)
         self.advanced.message.connect(self.tell)
@@ -97,7 +99,7 @@ class MainWindow(QMainWindow):
 
     def _about(self) -> None:
         QMessageBox.about(self, APP_NAME, f"{APP_NAME} {__version__}\n\nInstalls, updates and removes the OpenStagebox "
-                                          "firmware and the Waves LV1 driver.\nIndependent project, not affiliated with "
+                                          "firmware and the Waves LV1 drivers.\nIndependent project, not affiliated with "
                                           "Behringer, Music Tribe or Waves Audio.")
 
     def operation_started(self) -> None:
@@ -131,7 +133,8 @@ class MainWindow(QMainWindow):
             lv1_compatibility(self.s.driver.package, lv1)
         except ManagerError as e:
             problem = e
-        return (lv1, self.s.driver.status(lv1), self.s.locator.running(self.s.driver.package.blocking_processes), problem)
+        return (lv1, self.s.driver.status(lv1), self.s.locator.running(self.s.driver.package.blocking_processes), problem,
+                {d.package.name.split()[0]: d.status(lv1) for d in self.s.drivers.values()})
 
     def _devices(self, devices, error) -> None:
         self.home.show_devices(devices, error)
@@ -140,7 +143,8 @@ class MainWindow(QMainWindow):
     def _lv1(self, info, error) -> None:
         self.operation.offer_driver = not error and not info[3] and info[1].state != "current"
         if self.s.locator.platform == "win32":
-            self.lv1_state.setText("LV1 not found" if error else f"LV1 {info[0].version}   SD8 driver: {info[1].label}")
+            self.lv1_state.setText("LV1 not found" if error else
+                                   f"LV1 {info[0].version}   {MODELS[self.s.model].short}: {info[1].short}")
         self.home.show_lv1(info, error)
         self.advanced.show_lv1(info, error)
 
@@ -157,6 +161,7 @@ class MainWindow(QMainWindow):
     # -- navigation ------------------------------------------------------------------------------
 
     def open_home(self) -> None:
+        self.home.show_model()
         self.home.forget()
         self.pages.setCurrentWidget(self.home)
         self.refresh()

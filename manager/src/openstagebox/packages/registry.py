@@ -30,7 +30,7 @@ _COMMON = {"id": str, "name": str, "version": str, "path": str, "minimum_manager
            "limitations": list, "redistribution": str, "validation": str}
 _FIRMWARE = _COMMON | {"device": str, "revisions": list, "format": str, "backend": str, "size": int, "sha256": str,
                        "compatible_drivers": list}
-_DRIVER = _COMMON | {"host": str, "platform": str, "architecture": str, "validated_lv1_versions": list,
+_DRIVER = _COMMON | {"host": str, "device": str, "platform": str, "architecture": str, "validated_lv1_versions": list,
                      "accepted_lv1_release": str, "mechanism": str, "bundle": str, "vendor_device": str,
                      "obsolete_bundles": list, "blocking_processes": list, "compatible_firmware": list, "files": dict}
 
@@ -110,7 +110,8 @@ class Registry:
                 if d.get("kind") in ("firmware", "driver"):
                     validate_manifest(d, p.name)
                     packages.append(Package(d, root))
-            self.factory = json.loads((root / "manifests/factory-sd8.json").read_text("utf-8"))
+            known = [json.loads(p.read_text("utf-8")) for p in sorted((root / "manifests").glob("factory-*.json"))]
+            self.factory = {d["device"]: d for d in known}
         except (OSError, ValueError, KeyError) as e:
             raise ManagerError("RESOURCE_CORRUPTED", repr(e)) from e
         self.firmware = [p for p in packages if p.kind == "firmware"]
@@ -138,11 +139,15 @@ class Registry:
             raise ManagerError("WRONG_PACKAGE", f"no package for {device.definition.id} rev {device.revision.id}")
         return max(usable, key=lambda p: version_key(p.version))
 
-    def driver_for_host(self, host: str = "waves-lv1") -> Package:
-        usable = [p for p in self.drivers if p.host == host
+    def firmware_of(self, device_id: str) -> Package:
+        """The embedded firmware of a model, whether or not a unit is connected."""
+        return max((p for p in self.firmware if p.device == device_id), key=lambda p: version_key(p.version))
+
+    def driver_for_host(self, host: str = "waves-lv1", device: str = "behringer-sd8") -> Package:
+        usable = [p for p in self.drivers if p.host == host and p.device == device
                   and version_key(p.minimum_manager_version) <= version_key(__version__)]
         if not usable:
-            raise ManagerError("WRONG_PACKAGE", f"no driver for {host}")
+            raise ManagerError("WRONG_PACKAGE", f"no driver of {device} for {host}")
         return max(usable, key=lambda p: version_key(p.version))
 
     @staticmethod

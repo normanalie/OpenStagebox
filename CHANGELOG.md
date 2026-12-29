@@ -2,6 +2,36 @@
 
 Versions of the three components are independent. Dates are build dates.
 
+## 2026-12-29: OpenStagebox 1.1.2
+
+SD8 firmware 1.1.2, SD8 driver 1.1.2.0, Manager 0.9.1, and the first files for the Behringer S16: firmware 1.1.1, driver
+1.0.1.0.
+
+**SD8**
+
+- **Firmware 1.1.1 and earlier distort every input. Update.** The ADC is now sampled in the middle of each bit; sampling at its
+  end misread some bits (#21). Measured on one SD8 with this image: coherence at least 0.999 with pink noise, against 0.70
+  before.
+- Firmware: as clock master, the SD8 sends the clock stream that the LV1 server asks for (#17).
+- Firmware: the Ethernet clock of port A and the sampling instant no longer depend on the placement, and each build is checked
+  (`check_rmii.py`). An S16 image without this received damaged frames.
+- Driver 1.1.2.0: a gain or 48 V setting made while another one is being sent is no longer lost, and one made before or while
+  the SD8 connects no longer sets the other channels to 0 dB with 48 V off. A preset without gains leaves the stagebox as it is.
+
+**S16, experimental**
+
+- Firmware: 16 inputs, 8 outputs, gain and 48 V, front-panel meter, clock master or slave. The gains and 48 V kept by the S16
+  are read at start-up. The front panel chooses between the S16 mode, with the driver, and an STG-1608 mode without any driver.
+- LV1 driver "S16 Control", with its control panel.
+
+**Manager 0.9.1**
+
+- A list chooses the stagebox, SD8 or S16. Only its operations, files and instructions are shown.
+- Programs the S16 and restores its official firmware. The controller of the S16 is never written.
+- The firmware of one model is refused by the USB code itself when the other model is connected.
+- One macOS application for Apple silicon and Intel Macs (#14).
+- `tools/flashing/sd8_flash.py --device s16`.
+
 ## 2026-12-18: first public structure
 
 - Licence: PolyForm Noncommercial 1.0.0 for the whole project. WavesProtocol keeps its MIT licence.

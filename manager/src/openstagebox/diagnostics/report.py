@@ -37,6 +37,8 @@ def collect(s: Services, log_file: Path | None = None) -> dict:
         data["waves_lv1"] = {"version": lv1.version, "architecture": lv1.architecture, "folder": str(lv1.folder),
                              "found_by": lv1.origin, "modules_folder": str(lv1.modules_dir), "driver": st.state,
                              "driver_version": st.version,
+                             "drivers": {d.package.bundle: {"state": x.state, "version": x.version}
+                                         for d in s.drivers.values() for x in (d.status(lv1),)},
                              "running": s.locator.running(s.driver.package.blocking_processes)}
     except (ManagerError, OSError) as e:
         data["waves_lv1"] = e.as_dict() if isinstance(e, ManagerError) else str(e)

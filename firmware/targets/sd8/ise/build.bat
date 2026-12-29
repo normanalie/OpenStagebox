@@ -11,6 +11,9 @@ xst -ifn top.xst -ofn top.syr >xst.log 2>&1 || goto :err
 ngdbuild -p %PART% -uc top.ucf top.ngc top.ngd >ngd.log 2>&1 || goto :err
 map -p %PART% -w -o top_map.ncd top.ngd top.pcf >map.log 2>&1 || goto :err
 par -w top_map.ncd top.ncd top.pcf >par.log 2>&1 || goto :err
+trce -v 20 -u 20 top.ncd top.pcf -o top.twr >trce.log 2>&1 || goto :err
+rem Shortest delays, for check_rmii.py.
+trce -v 1 -u 1 -s min top.ncd top.pcf -o top_min.twr >trce_min.log 2>&1 || goto :err
 rem CCLK 25 MHz, DONE driven, compressed bitstream, unused pins pulled down
 bitgen -w -g ConfigRate:25 -g DriveDone:Yes -g Compress -g UnusedPin:Pulldown top.ncd top.bit top.pcf >bitgen.log 2>&1 || goto :err
 echo BUILD_OK %1

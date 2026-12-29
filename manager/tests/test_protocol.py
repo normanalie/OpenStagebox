@@ -28,8 +28,8 @@ def test_same_reports_as_validated_flasher(size):
 
 
 def test_released_firmware_same_as_validated_flasher(resources):
-    pkg = Registry(resources).firmware[0]
-    if pkg.sha256 != "544d1b02b1b34dca3624b7d6b54658ceae19ae9950d112960b583a93f72da51a":
+    pkg = Registry(resources).firmware_of("behringer-sd8")
+    if pkg.sha256 != "5a2d51641a9c2cf2d936416e558d645338a1ce0f51d758f384b7d56181a1d9b1":
         pytest.skip("release artifacts not staged (OPENSTAGEBOX_RESOURCES)")
     assert digest(p.send_order(p.fpga_pages(pkg.firmware_image()))) == VALIDATED["release"][pkg.id]
 

@@ -23,10 +23,12 @@ nav:
       - Converters and preamps: hardware/behringer/sd8/audio-converters-and-preamps.md
       - Clocking: hardware/behringer/sd8/clocking.md
       - Flash memory: hardware/behringer/sd8/flash-memory.md
+      - S16 RMII timing: hardware/behringer/s16-rmii-timing.md
   - SoundGrid:
       - Protocol: protocols/soundgrid/index.md
       - Device identity: protocols/soundgrid/device-identity.md
       - SD8 tunnel: protocols/soundgrid/sd8-tunnel.md
+      - S16 tunnel: protocols/soundgrid/s16-tunnel.md
   - Waves LV1:
       - Integration: integrations/waves-lv1/index.md
       - Driver development: integrations/waves-lv1/driver-development.md

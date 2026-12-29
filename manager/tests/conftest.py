@@ -25,27 +25,27 @@ HEADER = b"\xff" * 16 + bytes.fromhex("aa9930a10007200031") + b"\0" * 3 + bytes.
 
 def fake_artifacts(res: Path) -> None:
     """Placeholder firmware and driver, pinned in a copy of the manifests. The real ones are not in the repository."""
-    f = next((res / "manifests").glob("firmware-*.json"))
-    d = json.loads(f.read_text("utf-8"))
-    payload = (HEADER + bytes(range(256)) * 2400)[:d["size"] - 71]
-    bit = res / d["path"]
-    bit.parent.mkdir(parents=True)
-    fields = b"".join(k + len(v).to_bytes(2, "big") + v for k, v in
-                      ((b"a", b"top.ncd\0"), (b"b", b"3s1400aft256\0"), (b"c", b"2000/01/01\0"), (b"d", b"00:00:00\0")))
-    start = bytes.fromhex("00090ff00ff00ff00ff0000001")
-    bit.write_bytes(start + fields + b"e" + len(payload).to_bytes(4, "big") + payload)
-    d.update(size=bit.stat().st_size, sha256=sha256_file(bit))
-    write_json(f, d)
-    f = next((res / "manifests").glob("driver-*.json"))
-    d = json.loads(f.read_text("utf-8"))
-    bundle = res / d["path"]
-    for name in d["files"]:
-        (bundle / name).parent.mkdir(parents=True, exist_ok=True)
-        content = {"SD8.wfi": '<version value="1.1.1"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
-        text = next((v for k, v in content.items() if name.endswith(k)), f"placeholder for {name}")
-        (bundle / name).write_bytes(text.encode())
-    d["files"] = tree_hashes(bundle)
-    write_json(f, d)
+    for f in sorted((res / "manifests").glob("firmware-*.json")):
+        d = json.loads(f.read_text("utf-8"))
+        payload = (HEADER + d["device"].encode() + bytes(range(256)) * 2400)[:d["size"] - 71]     # one content per model
+        bit = res / d["path"]
+        bit.parent.mkdir(parents=True)
+        fields = b"".join(k + len(v).to_bytes(2, "big") + v for k, v in
+                          ((b"a", b"top.ncd\0"), (b"b", b"3s1400aft256\0"), (b"c", b"2000/01/01\0"), (b"d", b"00:00:00\0")))
+        start = bytes.fromhex("00090ff00ff00ff00ff0000001")
+        bit.write_bytes(start + fields + b"e" + len(payload).to_bytes(4, "big") + payload)
+        d.update(size=bit.stat().st_size, sha256=sha256_file(bit))
+        write_json(f, d)
+    for f in (res / "manifests").glob("driver-*.json"):
+        d = json.loads(f.read_text("utf-8"))
+        bundle = res / d["path"]
+        for name in d["files"]:
+            (bundle / name).parent.mkdir(parents=True, exist_ok=True)
+            content = {".wfi": f'<version value="{d["compatible_firmware"][0]}"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
+            text = next((v for k, v in content.items() if name.endswith(k)), f"placeholder for {name}")
+            (bundle / name).write_bytes(text.encode())
+        d["files"] = tree_hashes(bundle)
+        write_json(f, d)
     write_json(res / INDEX, {"files": tree_hashes(res)})
 
 
@@ -94,7 +94,7 @@ def lv1(tmp_path, monkeypatch):
         version, arch, processes = LV1_VERSION, "x64", []
     host = Host()
     host.folder, host.modules = folder, modules
-    host.bundle = modules / "SD8 Control.bundle"
+    host.bundle, host.s16 = modules / "SD8 Control.bundle", modules / "S16 Control.bundle"
     monkeypatch.setattr(system, "file_version", lambda p: host.version)
     monkeypatch.setattr(system, "pe_architecture", lambda p: host.arch)
     monkeypatch.setattr(system, "running_processes", lambda: ["explorer.exe", *host.processes])
@@ -104,7 +104,10 @@ def lv1(tmp_path, monkeypatch):
 @pytest.fixture
 def make_services(tmp_path, resources, usb, lv1):
     def make(root=resources, api=usb, platform="win32"):
-        return Services(DataPaths(tmp_path / "data").create(), Registry(root),
+        registry = Registry(root)
+        for d in registry.drivers:       # the simulated LV1 counts as tried, whatever the embedded driver has passed
+            d.data["validated_lv1_versions"] = [LV1_VERSION]
+        return Services(DataPaths(tmp_path / "data").create(), registry,
                         [sdx_hid.SdxHidBackend(api, sleep=lambda s: None)],
                         detect.Lv1Locator(platform=platform), tmp_path / "lock")
     return make
@@ -115,17 +118,30 @@ def services(make_services):
     return make_services()
 
 
+def _factory(tmp_path, services, device):
+    f = services.registry.factory[device]
+    fpga = (HEADER + device.encode() + bytes(range(256)) * 2000)[:f["payloads"]["fpga"]["size"]]
+    controller = bytes(i * 7 & 0xFF for i in range(f["payloads"]["controller"]["size"]))
+    f["releases"][0]["sha256"] = {"fpga": sha256_bytes(fpga), "controller": sha256_bytes(controller)}
+    path = tmp_path / f"update-{device}.exe"
+    path.write_bytes(factory_updater(fpga, controller))
+    return path, fpga, controller
+
+
 @pytest.fixture
 def factory_file(tmp_path, services):
-    """Fake official updater, and the services told to accept its (fake) hashes."""
-    fpga = (HEADER + bytes(range(256)) * 2000)[:510716]
-    controller = bytes(i * 7 & 0xFF for i in range(sdx_protocol.CONTROLLER_SIZE))
-    f = services.registry.factory
-    f["releases"][0]["sha256"] = {"fpga": sha256_bytes(fpga), "controller": sha256_bytes(controller)}
-    path = tmp_path / "update.exe"
-    path.write_bytes(factory_updater(fpga, controller))
-    path_parts = (path, fpga, controller)
-    return path_parts
+    """Fake official SD8 updater, and the services told to accept its (fake) hashes."""
+    return _factory(tmp_path, services, "behringer-sd8")
+
+
+@pytest.fixture
+def s16_factory_file(tmp_path, services):
+    return _factory(tmp_path, services, "behringer-s16")
+
+
+@pytest.fixture
+def s16_unit():
+    return SimulatedStagebox("S16", 0x00D2, "SIMS160000000001")
 
 
 @pytest.fixture

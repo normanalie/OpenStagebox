@@ -7,10 +7,12 @@ Usage:
   sd8_poke.py --bits <register> <value>         print the 35-bit chain, touch nothing
 
 Registers (firmware/targets/sd8/rtl/top.v, fw/main.c):
-  0  converters: bit 0 MSB one BCLK after FS (1 at start-up), bit 1 sample the ADC mid-slot,
+  0  converters (3 at start-up): bit 0 MSB one BCLK after FS, bit 1 sample the ADC mid-slot (clear it to
+     sample at the end of the slot, which misreads bits on the tested unit),
      bit 4 MCLK at 512 Fs, bits 9:8 reset (0 = bit 28 of controller register 0x0E, 1 = released,
      2 = held), bit 12 local ADC -> DAC loop, bit 13 1 kHz -20 dB square on the 8 outputs,
-     bit 16 preamplifier outputs disabled, bit 17 "normal operation" forced towards the controller;
+     bit 16 preamplifier outputs disabled, bit 17 "normal operation" forced towards the controller,
+     bits 21:20 other sampling instant of the Ethernet port (0 = normal), from firmware 1.1.2;
   1  preamplifier: {sequence[31:24], channel[19:16], value[7:0]} (bit 7 = 48 V, 6:0 = step; the
      firmware applies it when the sequence changes);
   2  bits 7:0: test signal (1.5 kHz sine) on the inputs sent to the network.

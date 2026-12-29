@@ -21,6 +21,9 @@ static int echecs;
 /* ---------- SD8 simulé ---------- */
 
 static uint8_t sim_pas[8] = {1, 1, 1, 1, 1, 1, 1, 1}, sim_fantome;
+static void (*pendant_gain)(void);   /* called during a gain command (concurrent setting) */
+static void (*pendant_etat)(void);   /* called during a state read (setting at attachment) */
+static int etat_muet;                /* state reads to leave without a reply */
 static int n_tunnel[256];
 
 static void etat(uint8_t *rx, uint32_t nrx)
@@ -47,16 +50,21 @@ static u64 sim_tunnel(void *self, const uint8_t *mac, uint32_t proto, uint32_t s
         }
         return 1;
     case 0x10: {
-        uint8_t b[32] = {'S', 'D', '8', 0, 1, 0, 0, 0, 1, 1, 1, 0};
+        uint8_t b[32] = {'S', 'D', '8', 0, 1, 0, 0, 0, 1, 2, 1, 0};
         b[20] = 8; b[21] = 8; b[23] = 19; b[24] = 0xff; b[25] = 0xc0; b[26] = 1;
         memcpy(rx, b, nrx < 32 ? nrx : 32);
         return 1;
     }
-    case 0x11: etat(rx, nrx); return 1;
+    case 0x11:
+        if (etat_muet) { etat_muet--; return 0; }
+        etat(rx, nrx);
+        if (pendant_etat) pendant_etat();
+        return 1;
     case 0x12:
         for (uint32_t i = 0; i + 1 < ntx; i += 2)
             if (tx[i] < 8) sim_pas[tx[i]] = tx[i + 1] > 19 ? 19 : tx[i + 1];
         etat(rx, nrx);
+        if (pendant_gain) pendant_gain();
         return 1;
     case 0x13: if (ntx >= 1) sim_fantome = tx[0]; etat(rx, nrx); return 1;
     }
@@ -104,6 +112,75 @@ typedef u64 (*f2)(void *, u64, u64);
 typedef u64 (*f4)(void *, u64, u64, u64, u64);
 typedef double (*fd1)(void *, u64);
 typedef u64 (*fsg)(void *, u64, double);
+
+static void *g_concurrent;
+static void regler_pendant(void)
+{
+    pendant_gain = pendant_etat = NULL;
+    ((fsg)APPEL(g_concurrent, 5))(g_concurrent, 6, 30.0);
+    ((f2)APPEL(g_concurrent, 8))(g_concurrent, 7, 1);
+}
+
+/* SD8 already set (10 dB everywhere, 48 V on 1 to 4), no preset: a setting made before the SD8 is online,
+ * during the first state read, or despite a state read without a reply changes its own channel only. */
+static void essai_attachement(void *m, int cas)
+{
+    static const char *const nom[] = {"avant la connexion", "pendant la première lecture", "première lecture sans réponse"};
+    static const uint8_t mac[6] = {2, 0x53, 0x38, 0, 0, 2}, fw[16] = {1, 1, 1, 1};
+    void *io = (void *)((f2)APPEL(m, 3))(m, 11, 216);
+    void *g = io ? (void *)((f1)APPEL(io, 34))(io, (u64)"WavesIOBoxGain") : NULL;
+    VERIF(g != NULL, "nouvel attachement");
+    if (!g) return;
+    memset(sim_pas, 5, sizeof sim_pas);
+    sim_fantome = 0x0f;
+    for (int i = 0; i < 8; i++) notif_gain[i] = -99, notif_fantome[i] = -1;
+    ((f1)APPEL(g, 25))(g, (u64)t_gain_hote);
+    ((f1)APPEL(io, 14))(io, (u64)mac);
+    ((f1)APPEL(io, 6))(io, (u64)t_commun);
+    g_concurrent = g;
+    if (cas == 1) pendant_etat = regler_pendant;
+    else regler_pendant();
+    etat_muet = cas == 2;
+    ((f1)APPEL(io, 10))(io, (u64)fw);
+    Sleep(2500);
+    int gardes = 0;
+    for (int i = 0; i < 8; i++) gardes += i != 6 && sim_pas[i] == 5 && ((fd1)APPEL(g, 6))(g, (u64)i) == 10.0;
+    VERIF(gardes == 7 && sim_pas[6] == 13 && sim_fantome == 0x8f,
+          "réglage %s : lui seul change (%d autres gains sur 7, voie 7 pas %u, 48 V %02x)", nom[cas], gardes, sim_pas[6], sim_fantome);
+    VERIF(notif_gain[0] == 10.0 && notif_gain[6] == 30.0 && notif_fantome[0] == 1 && notif_fantome[4] == 0 && notif_fantome[7] == 1,
+          "LV1 informé de l'état réuni (voie 1 : %g dB, voie 7 : %g dB)", notif_gain[0], notif_gain[6]);
+    ((f0)APPEL(io, 11))(io);
+    ((f0)APPEL(g, 0))(g);
+    ((f0)APPEL(io, 0))(io);
+}
+
+/* The default preset of the bundle has no gain: received before the SD8 is online, it must leave the SD8 as it
+ * is. A module that has not read the SD8 yet must not give gains to LV1, which could send them back. */
+static void essai_prereglage_sans_gain(void *m)
+{
+    static const uint8_t mac[6] = {2, 0x53, 0x38, 0, 0, 3}, fw[16] = {1, 1, 1, 1};
+    void *io = (void *)((f2)APPEL(m, 3))(m, 11, 216);
+    void *g = (void *)((f1)APPEL(io, 34))(io, (u64)"WavesIOBoxGain");
+    memset(sim_pas, 5, sizeof sim_pas);
+    sim_fantome = 0x0f;
+    static cbs y = {(void *)cbs_set, ""};
+    ((f1)APPEL(io, 13))(io, (u64)&y);
+    VERIF(strstr(y.t, "sample_rate") && !strstr(y.t, "    0: "), "aucun gain annoncé à LV1 avant la première lecture");
+    ((f1)APPEL(io, 12))(io, (u64)"common:\n  vendor_id: 11\n  device_id: 216\n  sample_rate: 48000\n");
+    ((f1)APPEL(io, 12))(io, (u64)y.t);
+    ((f1)APPEL(g, 25))(g, (u64)t_gain_hote);
+    ((f1)APPEL(io, 14))(io, (u64)mac);
+    ((f1)APPEL(io, 6))(io, (u64)t_commun);
+    ((f1)APPEL(io, 10))(io, (u64)fw);
+    Sleep(2500);
+    int gardes = 0;
+    for (int i = 0; i < 8; i++) gardes += sim_pas[i] == 5 && ((fd1)APPEL(g, 6))(g, (u64)i) == 10.0;
+    VERIF(gardes == 8 && sim_fantome == 0x0f, "préréglage sans gain : le SD8 garde ses réglages (%d gains sur 8, 48 V %02x)", gardes, sim_fantome);
+    ((f1)APPEL(io, 13))(io, (u64)&y);
+    VERIF(strstr(y.t, "    0: 10.0\n") && strstr(y.t, "    0: 1\n"), "gains lus annoncés à LV1");
+    ((f0)APPEL(io, 11))(io);
+    ((f0)APPEL(io, 0))(io);
+}
 
 int main(int argc, char **argv)
 {
@@ -178,6 +255,19 @@ int main(int argc, char **argv)
     VERIF(sim_fantome == 0x10, "48 V voie 5 : masque %02x", sim_fantome);
     VERIF(((fd1)APPEL(gain, 6))(gain, 2) == 12.5, "relu 12,5 dB");
 
+    /* settings that arrive while another one is being sent must not be lost */
+    g_concurrent = gain;
+    pendant_gain = regler_pendant;
+    ((fsg)APPEL(gain, 5))(gain, 5, 20.0);
+    Sleep(2500);
+    VERIF(sim_pas[5] == 9, "gain voie 6 : 20 dB -> pas %u", sim_pas[5]);
+    VERIF(sim_pas[6] == 13 && ((fd1)APPEL(gain, 6))(gain, 6) == 30.0,
+          "gain réglé pendant l'échange gardé (voie 7 : pas %u, relu %g dB)", sim_pas[6], ((fd1)APPEL(gain, 6))(gain, 6));
+    VERIF(sim_fantome == 0x90 && (((f1)APPEL(gain, 9))(gain, 7) & 0xff) == 1,
+          "48 V réglé pendant l'échange gardé (voie 8 : masque %02x)", sim_fantome);
+    ((f2)APPEL(gain, 8))(gain, 7, 0);
+    Sleep(1500);
+
     /* préréglage : aller-retour */
     cbs y = {(void *)cbs_set, ""};
     ((f1)APPEL(io, 13))(io, (u64)&y);
@@ -194,6 +284,9 @@ int main(int argc, char **argv)
     ((f0)APPEL(gain, 0))(gain);
     ((f0)APPEL(aff, 0))(aff);
     ((f0)APPEL(io, 0))(io);
+
+    for (int cas = 0; cas < 3; cas++) essai_attachement(m, cas);
+    essai_prereglage_sans_gain(m);
     printf("%s : %d échec(s)\n", echecs ? "ÉCHEC" : "RÉUSSI", echecs);
     return echecs ? 1 : 0;
 }

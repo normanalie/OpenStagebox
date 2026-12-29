@@ -1,7 +1,7 @@
 # OpenStagebox Manager
 
-Desktop application that installs, updates and removes the OpenStagebox components: the SD8 firmware (over USB) and
-the "SD8 Control" module of Waves eMotion LV1 (Windows). One executable, offline, no Python or FPGA tool needed by
+Desktop application that installs, updates and removes the OpenStagebox components: the SD8 and S16 firmware (over USB) and
+the "SD8 Control" and "S16 Control" modules of Waves eMotion LV1 (Windows). One executable, offline, no Python or FPGA tool needed by
 the user.
 
 | Read | For |
@@ -67,10 +67,10 @@ OPENSTAGEBOX_SHOTS=/tmp/shots .venv/bin/python -m pytest -q tests/test_interface
 | Folder of `src/openstagebox` | Role |
 |---|---|
 | `devices/` | device definitions, identification; one JSON per model in `resources/devices` |
-| `flashing/` | `FlashBackend` interface, SD8 USB protocol, reader of the official update |
+| `flashing/` | `FlashBackend` interface, SD8 and S16 USB protocol, table of the models each USB identifier accepts, reader of the official update |
 | `packages/` | registry: manifests, SHA-256, compatibility |
 | `integrations/waves_lv1/` | LV1 detection, driver installation with rollback |
-| `operations/` | the five operations: `prepare()` changes nothing, `run()` executes |
+| `operations/` | the five operations, and the texts of each model (`models.py`): `prepare()` changes nothing, `run()` executes |
 | `backups/`, `core/`, `platform/`, `diagnostics/` | backups, errors, state, paths, logs, report |
 | `ui/`, `cli.py` | two front ends over the same operations |
 
@@ -81,8 +81,9 @@ Simulated hardware exists only in `tests/simulated.py`. The application has no s
 Nothing is compiled here. Artifacts are staged and pinned by SHA-256.
 
 1. Firmware: once the new `.bit` is validated on hardware, write its manifest
-   (`resources/manifests/firmware-sd8-*.json`) with its hash, add the name to `ALLOWED` in
-   `scripts/prepare_resources.py`, then `python3 scripts/prepare_resources.py --firmware top.bit`.
+   (`resources/manifests/firmware-<model>-*.json`) with its hash, add the name to `ALLOWED` in
+   `scripts/prepare_resources.py`, then `python3 scripts/prepare_resources.py --firmware top.bit`,
+   with `--firmware` once per model.
 2. Driver: `make driver TARGET=waves-lv1` at the root, then `python3 scripts/prepare_resources.py --accept-driver`,
    then set `version`, `build` and `validation` in its manifest.
 3. `python3 scripts/prepare_resources.py --check`.
@@ -92,5 +93,6 @@ Write in `validation` only what was really tried, with that exact build.
 ## Add a stagebox model
 
 1. Set `enabled` and fill in `resources/devices/<model>.json` with **observed** identifiers.
-2. If its update protocol differs from the SD8, add a backend in `flashing/backends/` and name it in the definition.
-3. Add its firmware manifest, then run the hardware checklist on that model.
+2. If its update protocol is the one of the SD8 and S16, add its USB identifier to `TARGETS` in
+   `flashing/backends/sdx_hid.py`: this table keeps the images of different models apart. Otherwise add a backend in `flashing/backends/` and name it in the definition.
+3. Add its texts in `operations/models.py`, its `factory-*.json`, its firmware manifest, then run the hardware checklist on that model.

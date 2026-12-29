@@ -17,6 +17,7 @@ Release: ______  SHA-256: ______  Windows: ______  LV1: ______  SD8 serial: ____
 | A3 | Install firmware, check page, then Cancel | "Nothing was modified", SD8 still starts | |
 | A4 | Restore original firmware with the official 3.1 file | all blocks acknowledged; starts as a normal SD8 | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | A5 | Install OpenStagebox 1.1.1 | all blocks acknowledged; starts without USB | pass, Manager build `e346396d`, Windows 11, 2026-12-18; pass with build 73cb996, Manager build `9a66e588`, Windows 11, 2026-12-18 |
+| A5b | Install OpenStagebox 1.1.2 over 1.1.1 | all blocks acknowledged; starts without USB | |
 | A6 | Unplug USB half-way through an installation | error, then recovery instructions | |
 | A7 | Power on again with USB and repeat A5 | starts normally | |
 | A8 | Two stageboxes in update mode | refused until one is selected | |
@@ -32,6 +33,8 @@ and A5 have passed.
 | B2 | Close LV1, install | 9 files verified | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B3 | Start LV1, selector A1-8 | "Music Tribe > SD8", no "Incompatible devices" | |
 | B4 | Driver from the Manager: SHA-256 of the DLL noted (expected `a8f75a13…`), loaded by LV1, panel opened | device online; picture, tag, gain rings, 48 V buttons and meters aligned and working | loaded and panel opened, Manager build `7f0ddc34`, Windows 11, 2026-12-18 |
+| B4b | SD8 driver 1.1.2.0 with firmware 1.1.2: DLL `29bdb4f2…`, loaded by LV1 | device online, no firmware update proposed | |
+| B4c | S16 driver 1.0.1.0 (DLL `7b510f31…`) installed, updated and removed by the Manager | the SD8 module is untouched each time | |
 | B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B6 | Complete installation from a factory SD8 | both components installed | |
 
@@ -39,6 +42,8 @@ and A5 have passed.
 
 | # | Test | Expected | Result |
 |---|---|---|---|
+| C0 | Firmware 1.1.2: pink noise through each input, transfer function against the source, 100 Hz to 10 kHz | mean coherence at least 0.98; 1.1.1 gives about 0.70 | |
+| C0b | Port A receive, firmware 1.1.2: `bad CRC` of `sd8_read.py`, 10 min with traffic | 0 more | |
 | C1 | Inputs 1 to 8, one at a time | right channel only, no noise on others | |
 | C2 | Outputs 1 to 8, one at a time | right connector only | |
 | C3 | Gain on each input | 0 to 45 dB in 2.5 dB steps, level follows | |

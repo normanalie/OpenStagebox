@@ -153,22 +153,25 @@ class AdvancedPage(QWidget):
             ("Interface", ("mono", d.raw.path.decode("utf-8", "replace"))), ("Model", d.name),
             ("Revision", r.name if r else "Not recognised"),
             ("FPGA", ("mono", f"{r.fpga}, IDCODE {r.fpga_idcode:#010x}") if r else "Unknown"),
-            ("Controller firmware", ("mono", d.controller_version or "Unknown")),
+            ("Controller firmware", ("mono", d.controller_version or "Not reported over USB")),
             ("Programming", f"{d.definition.backend}, acknowledged block by block" if d.definition else "None"),
             ("Support", ("ok", "Supported") if d.supported else ("blocked", d.problem))])
 
     def show_lv1(self, info, error) -> None:
         if error:
             return self.lv1.set([("Status", error.title), ("Detail", error.detail or error.what)])
-        lv1, status, running, problem = info
+        lv1, _, running, problem, drivers = info
         self.lv1.set([("Version", ("mono", lv1.version)), ("Architecture", lv1.architecture or "Unknown"),
                       ("LV1 folder", str(lv1.folder)), ("Found by", lv1.origin),
                       ("Modules folder", str(lv1.modules_dir)),
-                      ("Driver folder", str(lv1.modules_dir / self.s.driver.package.bundle)), ("Driver", status.label),
+                      *((f"{name} driver", st.label) for name, st in drivers.items()),
                       ("Running", ", ".join(running) or "No"),
                       ("Compatibility", problem.title if problem else "Accepted")])
 
     def _select(self) -> None:
+        d = next((d for d in self.devices if d.key == self.choice.currentData()), None)
+        if d and self.s.other_model(d):            # choosing a unit is choosing its model too
+            self.s.choose_model(d.definition.id)
         self.s.selected_key = self.choice.currentData()
         self.rescan.emit()
 

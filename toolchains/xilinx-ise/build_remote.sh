@@ -31,6 +31,8 @@ case "${VARIANT:-}" in
         grep -q "parameter SANS_PRE = 1" "$S"/top.v || { echo "variant not applied" >&2; exit 1; } ;;
     *) echo "unknown VARIANT $VARIANT" >&2; exit 2 ;;
 esac
-ise_build top.bit top.par top_pad.txt top.syr xst.log ngd.log map.log par.log bitgen.log top_map.mrp
+ise_build top.bit top.par top.twr top_min.twr top_pad.txt top.syr xst.log ngd.log map.log par.log trce.log bitgen.log top_map.mrp
+# The loop through the PHY is not covered by the constraints: refuse an unsafe image.
+python3 toolchains/xilinx-ise/check_rmii.py "$OUT"
 # Size written to flash and limits: docs/hardware/behringer/sd8/flash-memory.md
 python3 tools/firmware/image_size.py "$OUT"/top.bit
