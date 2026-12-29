@@ -14,7 +14,8 @@ The tests need no hardware and no Xilinx software. Only the FPGA image needs ISE
 | OpenOCD 0.12 | JTAG diagnostics | `brew install open-ocd`, `apt install openocd` |
 
 OpenStagebox distributes neither ISE nor a licence file. If your RISC-V compiler has another prefix, pass it in
-`CROSS`, trailing hyphen included, for example `CROSS=riscv-none-elf-`.
+`CROSS`, trailing hyphen included, for example `CROSS=riscv-none-elf-`. The S16 program leaves
+about 50 bytes free: build it with GCC 16.1, the version of the released image. Another version may make it too large.
 
 ## Tests
 
