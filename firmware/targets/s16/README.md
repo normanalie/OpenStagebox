@@ -1,10 +1,11 @@
-# OpenStagebox firmware for the Behringer S16 (bring-up, not validated)
+# OpenStagebox firmware for the Behringer S16 (experimental)
 
 > [!WARNING]
-> **The image built from these sources was never loaded on a real S16.** Earlier images of this target ran on one S16,
-> loaded over JTAG, with the STG-1608 identity: sound on the 16 inputs, gain and 48 V, front-panel meter, sound on
-> OUT 2 and OUT 8 (**Hardware**, for those files only). The S16 identity, its `0x53` tunnel and the choice of the mode
-> with CONFIG are **Simulated** only. Load over JTAG only; do not write it to the S16's flash.
+> **Tried on one S16 only.** The released image (`openstagebox-s16-1.1.1.bit`, sources of commit a5c5526) was written to its
+> flash memory over USB on 2026-12-29: it starts from there, LV1 finds it with its "S16 Control" driver, and it reads the 16 gains and
+> the 48 V that the S16 had kept. The same placed and routed design, loaded over JTAG, was measured through LV1 at 48 kHz on IN 1,
+> IN 9, OUT 1 and OUT 8 with gains from -2.5 to 45 dB (**Hardware**). All 16 inputs were heard in order, and the STG-1608 mode was
+> used, with earlier images only. The other outputs were not checked one by one.
 
 FPGA image for the S16 revision with a Xilinx XC3S1400A-4FT256 (the same FPGA as the SD8 revision A). The S16's
 original controller (firmware 3.1) stays in place, as on the SD8: the gateware answers its register bus, and the
@@ -25,9 +26,8 @@ LEDs show the output range, which the original controller writes in register `0x
 | any SPLITTER mode (including those that also light OUT +8 or OUT +16) | 0, with bits 10:8 not 0 | refused, in the same way |
 
 The values were read on a S16 while its owner went through every mode (**Hardware**); the choice made from them is
-**Simulated**. The mode is read once, after the value has been stable for one second, then kept until the FPGA is
-loaded again: set the front panel first. Whether the S16 keeps its front panel mode when it is switched off, and
-whether OUT +16 follows LV1 at 48 kHz, are **Unknown**.
+**Hardware** for the S16 and STG-1608 modes, at 48 kHz, and **Simulated** for the refusals. The mode is read once, after the value
+has been stable for one second, then kept until the next start: set the front panel, then switch the S16 off and on.
 
 ## Hardware facts used here
 
@@ -146,7 +146,7 @@ nothing is sent to it before they are known ([`rtl/mcu/gain_watch.v`](rtl/mcu/ga
 
 | Start | How the settings are known | What the input boards see |
 |---|---|---|
-| S16 switched on with this image (needs the image in flash: not done yet) | the 16 frames the controller sends to the boards on P11, then 0.5 s without a new one | nothing more than with the original image |
+| S16 switched on with this image in its flash memory (**Hardware**, once, 2026-12-29: 16 inputs seen, settings kept) | the 16 frames the controller sends to the boards on P11, then 0.5 s without a new one | nothing more than with the original image |
 | Image loaded over JTAG into a running S16 | these frames are gone: after 3 s the controller's console is asked for its table (64 bytes, read only). The answer is taken only if complete and exactly in the expected form | the load itself resets the boards. A first message moves each gain by one step with 48 V off, a second one gives the settings back: the controller sends only what changes, and does not know the boards were reset |
 | Console silent (8 questions, 0.5 s apart) | they are **not known** | 0 dB and no 48 V on every input not seen; console of the firmware: `reglages INCONNUS` |
 
@@ -214,7 +214,6 @@ Once known, the right setting becomes the default in `rtl/front_meter.v` (parame
   request.
 - STG meters: assumed layout (16-byte header, one u32 per channel, outputs after the 18 inputs), not
   checked against a real STG.
-- Manager and USB programming: no update file is produced for the S16, and the Manager does not accept it.
 - Front-panel gain and 48 V changes: ignored on purpose (see [Front-panel meter](#front-panel-meter)); the
   front panel shows the host's settings.
 - Front-panel meter: thresholds and fall-back are provisional (they looked consistent on a first hardware check); AES50 channels are not metered.
@@ -226,12 +225,20 @@ From the repository root:
 ```sh
 make -j4 -C firmware/targets/s16 test              # no hardware, no ISE
 make -C firmware/targets/s16 fw                    # processor program only
-ISE_HOST=user@build-host make firmware DEVICE=s16  # FPGA image and SVF, needs ISE 14.7
+ISE_HOST=user@build-host make firmware DEVICE=s16  # images for the flash and for JTAG, needs ISE 14.7
 ```
 
 `make firmware DEVICE=s16` uses [`build_s16_remote.sh`](../../../toolchains/xilinx-ise/build_s16_remote.sh). Its
-work folder defaults to `C:\openstagebox\s16`; set `ISE_DIR` if `local.env` names the SD8 folder. The bitstream
-starts on the JTAG clock and is meant for **volatile JTAG loading only**.
+work folder defaults to `C:\openstagebox\s16`; set `ISE_DIR` if `local.env` names the SD8 folder. The same
+placed and routed design gives two images:
+
+| File | Start-up | Use |
+|---|---|---|
+| `flash.bit` | configuration clock, options of the SD8 | flash memory, over USB: Manager, or `tools/flashing/sd8_flash.py --device s16` |
+| `top.bit`, `top.svf` | JTAG clock | volatile JTAG loading only, **never** the flash memory |
+
+The USB update mode of the S16 (CONFIG held at power-on) uses the protocol of the SD8, with USB identifier `1397:00d2`. The length
+field is limited to 510,008, the length of the official image.
 
 | Test | What it checks (**Simulated**) |
 |---|---|
@@ -259,12 +266,13 @@ starts on the JTAG clock and is meant for **volatile JTAG loading only**.
 | Processor program | 20,426 of 20,480 bytes |
 | Outputs | 30: the 29 of commit 63847fb plus R11 (2 mA, slow); A6 and B6 are inputs; L1 and A7 stay inputs |
 | RMII margins (`check_rmii.py`), slowest and fastest FPGA | receive: setup 0.77 and 7.80 ns, hold 6.80 and 0.47 ns; transmit: 6 ns or more |
+| `flash.bit` | 592,820 bytes, 290 pages; SHA-256 `40ac68362391ee8ca0003496f0e5795f3388835b55415ece581b85c4afe41bcd` |
 | SVF | instructions IDCODE, JPROGRAM, CFG_IN, JSTART and BYPASS only; SHA-256 `ec8b6f7bd2c2c4c2f164c7a937b7a157b85375c1be3f9af8643210d05efb5536` |
 
-## Proposed test of this image
+## Test of a new image
 
-Only with the owner's explicit agreement, given for this load. Nothing is written to the flash: switching the S16
-off brings the original image back. Load `top.svf` over JTAG as for the earlier image, S16 running, then:
+Only with the owner's explicit agreement, given for this load. With JTAG, nothing is written to the flash: switching the S16
+off brings the image of the flash back. Load `top.svf` over JTAG as for the earlier image, S16 running, then:
 
 1. **Identity, no audio connected.** Set the front panel before loading. With OUT +8 and OUT +16 off and the "S16
    Control" driver installed, the host should list a Music Tribe S16 at `02:53:36:xx:xx:xx`. Load again with OUT +16 lit:
@@ -293,7 +301,8 @@ off brings the original image back. Load `top.svf` over JTAG as for the earlier 
 
 ## Safety
 
-- L1 and A7 are inputs in this image. Never load the SD8 image on an S16: it drives L1 against the output board.
+- L1 and A7 are inputs in this image. Never load the SD8 image on an S16: it drives L1 against the output board. Both have the same
+  FPGA, so nothing in the image prevents it; the Manager and `sd8_flash.py` refuse it from the USB identifier.
 - The original controller keeps running during the JTAG load. Its register bus shares lines with the configuration
   flash; a conflict on these lines during the load cannot be ruled out.
 - Phantom power can be switched by the controller from the front panel. Keep inputs disconnected.

@@ -66,6 +66,7 @@ JTAG register 0 is normally `0x3`. Bits 21:20 change the sampling instant, bit 2
 5. **Sound**: inputs and outputs, clock master then slave, no click for 10 minutes; gains and 48 V kept at the load.
 6. A second S16 when there is one: one unit says nothing about the spread of the delays.
 
-Done on 2026-12-28: steps 1 and 2 (27 s for each instant). Not done: steps 3 to 6.
+Done on 2026-12-28 and 2026-12-29: steps 1 and 2 (27 s for each instant), step 3 (30 minutes, light traffic), and sound during the
+audio measurements. Not done: steps 4 and 6, the clock slave mode of step 5.
 
 Refuse the image if step 1, 3 or 4 shows one damaged frame.

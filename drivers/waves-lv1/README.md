@@ -27,7 +27,9 @@ Test on Windows:
 ```
 
 **Status.** Version 1.1.2.0, the one these sources build, keeps gain and 48 V settings that arrive while another one is
-being sent or while the SD8 connects, and leaves the other channels as they are. A preset without gains no longer resets them. **Software** only: LV1 has not loaded it.
+being sent or while the SD8 connects, and leaves the other channels as they are. A preset without gains no longer resets them. LV1 loaded it
+with one SD8 running firmware 1.1.2 on 2026-12-29: gains from -2.5 to 45 dB set in LV1 and found again by measurement (**Hardware**). The
+two corrections themselves were replayed with a simulated SD8 only (**Software**).
 Its package names firmware 1.1.2.
 
 Version 1.1.1.0 differs from 1.0.1.1 only by its module version; LV1 16.5.267.371 loaded it on 2026-12-18. Version 1.0.1.1 was loaded by LV1 16.5.267.371: attachment, gain, 48 V and clock
@@ -52,14 +54,14 @@ coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture
 |---|---|
 | Module against a simulated S16, touch logic, drawing of the panel | **Software**, Windows, 2026-12-22 |
 | Module 1.0.0.0 loaded by LV1 16.5.267.371, with an S16 running the firmware of commit 63847fb | **Hardware**, 2026-12-22: S16 attached, settings sent and acknowledged, meters received, clock passed to LV1; reported working by the owner |
-| Module 1.0.1.0, the one these sources build: a preset without gains no longer resets the S16; gains written in the log | **Software** only |
+| Module 1.0.1.0, the one these sources build: a preset without gains no longer resets the S16; gains written in the log | **Hardware**, 2026-12-28 and 2026-12-29: gains and 48 V of one S16 read correctly by LV1 16.5.267.371. The correction itself: **Software** |
 | Tunnel between the module and that firmware | [tunnel](../../docs/protocols/soundgrid/s16-tunnel.md) |
 
 **Gains at the first connection.** The module reads the state of the firmware. The firmware of commit 63847fb starts with
-0 dB and 48 V off and sends that to the S16 at once: the earlier gains are lost. The current sources read the settings of
-the S16 first ([how](../../firmware/targets/s16/README.md#gains-and-48-v-at-start-up), **Simulated**); the module needs no change.
+0 dB and 48 V off and sends that to the S16 at once: the earlier gains are lost. The released firmware reads the settings of
+the S16 first ([how](../../firmware/targets/s16/README.md#gains-and-48-v-at-start-up), **Hardware**); the module needs no change.
 
-The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager 0.9.2 installs it, but does not program the S16.
+The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager installs both.
 
 More: [integration](../../docs/integrations/waves-lv1/index.md) ·
 [development](../../docs/integrations/waves-lv1/driver-development.md) ·

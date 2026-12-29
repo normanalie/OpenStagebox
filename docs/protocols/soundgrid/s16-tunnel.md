@@ -2,7 +2,8 @@
 
 > [!IMPORTANT]
 > **First run on one S16 on 2026-12-22**, firmware of commit 63847fb and "S16 Control" 1.0.0.0 in LV1: attachment, gains
-> and 48 V acknowledged, meters received (**Hardware**, from the log of the module). The rest of this page is **Simulated**.
+> and 48 V acknowledged, meters received (**Hardware**, from the log of the module). With the released firmware and "S16 Control" 1.0.1.0, on
+> 2026-12-28 and 2026-12-29: gains and 48 V read at the attachment (**Hardware**). The rest of this page is **Simulated**.
 
 The S16 module uses the [SD8 tunnel](sd8-tunnel.md): same property, same transport, same sub-commands, same attachment
 sequence. This page lists only what differs. Driver side:
