@@ -33,7 +33,8 @@ and A5 have passed.
 | B2 | Close LV1, install | 9 files verified | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B3 | Start LV1, selector A1-8 | "Music Tribe > SD8", no "Incompatible devices" | |
 | B4 | Driver from the Manager: SHA-256 of the DLL noted (expected `a8f75a13…`), loaded by LV1, panel opened | device online; picture, tag, gain rings, 48 V buttons and meters aligned and working | loaded and panel opened, Manager build `7f0ddc34`, Windows 11, 2026-12-18 |
-| B4b | Driver 1.1.1.1 with firmware 1.1.2: DLL `c224f11a…`, loaded by LV1 | device online, no firmware update proposed | |
+| B4b | SD8 driver 1.1.2.0 with firmware 1.1.2: DLL `29bdb4f2…`, loaded by LV1 | device online, no firmware update proposed | |
+| B4c | S16 driver 1.0.1.0 (DLL `7b510f31…`) installed, updated and removed by the Manager | the SD8 module is untouched each time | |
 | B5 | Uninstall, start LV1 | SD8 module gone; other modules and sessions intact | pass, Manager build `e346396d`, Windows 11, 2026-12-18 |
 | B6 | Complete installation from a factory SD8 | both components installed | |
 

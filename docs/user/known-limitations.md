@@ -1,6 +1,6 @@
 # Known limitations
 
-Firmware 1.1.2, LV1 driver 1.1.1.1, OpenStagebox Manager 0.9.1. All are pre-releases. **None of these three versions
+Firmware 1.1.2, LV1 driver 1.1.2.0 for the SD8, OpenStagebox Manager 0.9.2. All are pre-releases. **None of these three versions
 has been tried on a stagebox or with LV1 yet.** Firmware 1.1.1 and earlier distort every input: see the
 [changelog](../../CHANGELOG.md).
 

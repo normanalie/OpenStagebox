@@ -65,26 +65,25 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--firmware", type=Path)
     ap.add_argument("--rebuild-firmware", action="store_true")
-    ap.add_argument("--driver", type=Path, help="bundle built on another computer")
+    ap.add_argument("--driver", type=Path, action="append", help="bundle built on another computer, once per module")
     ap.add_argument("--skip-firmware-tests", action="store_true",
                     help="no compiler or Icarus Verilog here (recorded in the release metadata)")
     a = ap.parse_args()
     py = sys.executable
     registry = Registry(MANAGER / "resources")
-    (fw,), (drv,) = registry.firmware, registry.drivers
+    (fw,) = registry.firmware
     if OUT.exists():
         shutil.rmtree(OUT)
 
     print("== 1 firmware")
     bit = firmware(a, fw)
-    bundle = a.driver
-    if not bundle:
-        run("2-3 LV1 driver and bundle", "make", "driver", "TARGET=waves-lv1")
-        bundle = ROOT / "drivers/waves-lv1/build/bundle" / drv.bundle
+    if not a.driver:
+        run("2-3 LV1 drivers and bundles", "make", "driver", "TARGET=waves-lv1")
+    bundles = [x for b in a.driver or [] for x in ("--driver", b.resolve())]      # default: the build above
     stage = OUT / "resources"
     env = {"OPENSTAGEBOX_RESOURCES": str(stage)}
     run("4-6 manifests, versions, hashes, approved resources", py, "scripts/prepare_resources.py", "--firmware", bit,
-        "--driver", bundle.resolve(), cwd=MANAGER, **env)
+        *bundles, cwd=MANAGER, **env)
     run("7 publication rules", py, "scripts/check_publication.py")
     run("7 publication rules, staged resources", py, "scripts/check_publication.py", "--tree", stage)
     run("7 documentation links", py, "scripts/check_links.py")

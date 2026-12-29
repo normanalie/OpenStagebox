@@ -55,6 +55,16 @@ def test_packages_are_intact_and_compatible(reg):
     assert reg.verify_index() == {}
 
 
+def test_one_driver_per_stagebox(reg):
+    sd8, s16 = reg.driver_for_host(), reg.driver_for_host(device="behringer-s16")
+    assert (sd8.bundle, sd8.vendor_device, s16.bundle, s16.vendor_device) == \
+        ("SD8 Control.bundle", "11,216", "S16 Control.bundle", "11,217")
+    s16.verify()
+    assert not reg.compatible(reg.firmware[0], s16), "the S16 driver never goes with the SD8 firmware"
+    with pytest.raises(ManagerError):
+        reg.driver_for_host(device="behringer-x")
+
+
 def test_newest_compatible_package_is_selected(resource_copy, monkeypatch):
     path = resource_copy / "manifests/firmware-sd8-1.1.2.json"
     d = json.loads(path.read_text())

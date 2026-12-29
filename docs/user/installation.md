@@ -46,7 +46,7 @@ Then follow the steps below.
 ## Step by step with the Manager
 
 The screens are the same on Windows and macOS, except for the LV1 driver, which exists on Windows only: on macOS,
-its two operations and the **Also install the Waves LV1 I/O driver** option are not shown.
+its two operations and the **Also install the SD8 driver for LV1** option are not shown.
 
 ### 1. Connect the SD8
 
@@ -71,8 +71,8 @@ Select an operation:
 - **Install OpenStagebox firmware**: installs or updates the SD8. On Windows, the next page can also install the LV1
   driver.
 - **Restore original firmware**: writes the official Behringer file you select.
-- **Install Waves LV1 I/O driver** (Windows only): installs or updates the LV1 module only.
-- **Uninstall LV1 I/O driver** (Windows only): removes the module. LV1 sessions and other modules are kept.
+- **Install SD8 driver for LV1** (Windows only): installs or updates the LV1 module only.
+- **Uninstall SD8 driver** (Windows only): removes the module. LV1 sessions and other modules are kept.
 
 The preflight checks run at once: each one reads Pending, Checking, Passed, Warning or Failed. The warning **Backup and
 recovery** is normal: the SD8 cannot be read back, so going back needs the Behringer file. The button at the bottom
@@ -84,7 +84,7 @@ Nothing is changed before you confirm:
 
 ![Summary of the installation, with the two statements to confirm](images/manager/confirm.png)
 
-1. On Windows, keep **Also install the Waves LV1 I/O driver** ticked to install both at once. If either check fails,
+1. On Windows, keep **Also install the SD8 driver for LV1** ticked to install both at once. If either check fails,
    nothing is started.
 2. Read the summary: stagebox, hardware, firmware to install, LV1 version and driver.
 3. Tick the two statements under **Before you start**, once they are true.
@@ -111,7 +111,7 @@ normally** or **It does not start**. **Check later** goes back to the home page 
 
 ### Install the LV1 driver only
 
-On Windows, with LV1 closed, choose **Install Waves LV1 I/O driver**. No stagebox is needed:
+On Windows, with LV1 closed, choose **Install SD8 driver for LV1**. No stagebox is needed:
 
 ![Summary of the LV1 driver installation](images/manager/driver.png)
 

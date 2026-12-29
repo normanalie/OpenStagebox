@@ -59,7 +59,7 @@ coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture
 sends that to the S16 at once: the gains set before on the S16 are lost, and LV1 shows 0 dB. The module reads the state of
 the firmware, not the earlier settings of the S16.
 
-The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager does not know it.
+The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager 0.9.2 installs it, but does not program the S16.
 
 More: [integration](../../docs/integrations/waves-lv1/index.md) ·
 [development](../../docs/integrations/waves-lv1/driver-development.md) ·

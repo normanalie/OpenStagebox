@@ -160,11 +160,11 @@ class AdvancedPage(QWidget):
     def show_lv1(self, info, error) -> None:
         if error:
             return self.lv1.set([("Status", error.title), ("Detail", error.detail or error.what)])
-        lv1, status, running, problem = info
+        lv1, _, running, problem, drivers = info
         self.lv1.set([("Version", ("mono", lv1.version)), ("Architecture", lv1.architecture or "Unknown"),
                       ("LV1 folder", str(lv1.folder)), ("Found by", lv1.origin),
                       ("Modules folder", str(lv1.modules_dir)),
-                      ("Driver folder", str(lv1.modules_dir / self.s.driver.package.bundle)), ("Driver", status.label),
+                      *((f"{name} driver", st.label) for name, st in drivers.items()),
                       ("Running", ", ".join(running) or "No"),
                       ("Compatibility", problem.title if problem else "Accepted")])
 

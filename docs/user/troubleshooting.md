@@ -43,7 +43,7 @@ hardware.
 | Connected, but no audio | Check that the session runs at 44.1 or 48 kHz, then the patch. If it happens as a clock slave after a rate change, restart LV1 and save a report |
 | Distorted input | Lower the gain. The preamp stops at 45 dB, and LV1 may allow more in IOX mode |
 | The driver cannot be installed | Close LV1. If Windows refuses access, use **Restart as administrator** |
-| "Firmware installed, LV1 driver not installed" | The SD8 is ready. Solve the LV1 problem shown, then run **Install Waves LV1 I/O driver** only |
+| "Firmware installed, LV1 driver not installed" | The SD8 is ready. Solve the LV1 problem shown, then run **Install SD8 driver for LV1** only |
 
 ## 48 V
 

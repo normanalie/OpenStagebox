@@ -97,7 +97,7 @@ class MainWindow(QMainWindow):
 
     def _about(self) -> None:
         QMessageBox.about(self, APP_NAME, f"{APP_NAME} {__version__}\n\nInstalls, updates and removes the OpenStagebox "
-                                          "firmware and the Waves LV1 driver.\nIndependent project, not affiliated with "
+                                          "firmware and the Waves LV1 drivers.\nIndependent project, not affiliated with "
                                           "Behringer, Music Tribe or Waves Audio.")
 
     def operation_started(self) -> None:
@@ -131,7 +131,8 @@ class MainWindow(QMainWindow):
             lv1_compatibility(self.s.driver.package, lv1)
         except ManagerError as e:
             problem = e
-        return (lv1, self.s.driver.status(lv1), self.s.locator.running(self.s.driver.package.blocking_processes), problem)
+        return (lv1, self.s.driver.status(lv1), self.s.locator.running(self.s.driver.package.blocking_processes), problem,
+                {d.package.name.split()[0]: d.status(lv1) for d in self.s.drivers.values()})
 
     def _devices(self, devices, error) -> None:
         self.home.show_devices(devices, error)
@@ -140,7 +141,8 @@ class MainWindow(QMainWindow):
     def _lv1(self, info, error) -> None:
         self.operation.offer_driver = not error and not info[3] and info[1].state != "current"
         if self.s.locator.platform == "win32":
-            self.lv1_state.setText("LV1 not found" if error else f"LV1 {info[0].version}   SD8 driver: {info[1].label}")
+            self.lv1_state.setText("LV1 not found" if error else f"LV1 {info[0].version}   " + "   ".join(
+                f"{n}: {st.short}" for n, st in info[4].items()))
         self.home.show_lv1(info, error)
         self.advanced.show_lv1(info, error)
 

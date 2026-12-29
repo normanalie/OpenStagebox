@@ -20,8 +20,11 @@ HOW_MORE = "A stagebox that was already on when the cable was connected is not v
 # id, group, explanation (tooltip), label of the action button
 OPTIONS = (("install-firmware", "Stagebox firmware", "Turn the SD8 into a SoundGrid stagebox.", "Install firmware"),
            ("restore-factory", "Stagebox firmware", "Return the stagebox to its factory software.", "Restore firmware"),
-           ("install-driver", "Waves LV1 driver", "Add the SD8 to your existing LV1 installation.", "Install driver"),
-           ("uninstall-driver", "Waves LV1 driver", "Restore the original LV1 configuration.", "Uninstall driver"))
+           ("install-driver", "Waves LV1 drivers", "Add the SD8 to your existing LV1 installation.", "Install driver"),
+           ("uninstall-driver", "Waves LV1 drivers", "Remove the SD8 module from LV1.", "Uninstall driver"),
+           ("install-driver-s16", "Waves LV1 drivers", "Add the S16 to LV1. This Manager does not program the S16 itself.",
+            "Install driver"),
+           ("uninstall-driver-s16", "Waves LV1 drivers", "Remove the S16 module from LV1.", "Uninstall driver"))
 HARDWARE = ("Hardware compatibility", ("Stagebox detected", "Model and hardware revision", "Controller firmware"))
 LV1 = ("Waves LV1 compatibility", ("Waves LV1 detected", "LV1 version", "Access to the modules folder"))
 CLOSED = ("LV1 closed", ("LV1 closed",))
@@ -34,6 +37,7 @@ LINES = {
     "restore-factory": (HARDWARE, ("Official Behringer file", ("Factory firmware file", "Firmware matches the stagebox"))),
     "uninstall-driver": (LV1, CLOSED, ("OpenStagebox driver and backup", ("OpenStagebox driver", "Original module"))),
 }
+LINES |= {f"{op}-s16": LINES[op] for op in ("install-driver", "uninstall-driver")}
 FILE = "Factory firmware file"          # selected on the next page: not an obstacle here
 FIXES = {"LV1_NOT_FOUND": "Locate LV1…", "MULTIPLE_DEVICES": "Select the stagebox...", "NO_PERMISSION": "Restart as administrator"}
 DEVICE_KEYS = ("Connection", "Hardware", "Firmware", "Controller", "USB")
@@ -82,7 +86,7 @@ class HomePage(QWidget):
         ops, ops_lay = section("Operation", spacing=theme.S1)
         self.group = QButtonGroup(self)
         self.cards, self._targets = {}, {}
-        shown = [o for o in OPTIONS if not (o[0].endswith("-driver") and services.locator.platform != "win32")]
+        shown = [o for o in OPTIONS if not ("-driver" in o[0] and services.locator.platform != "win32")]
         heading = None
         for op_id, group, detail, _ in shown:            # the LV1 driver exists for Windows only
             if group != heading:
@@ -147,10 +151,11 @@ class HomePage(QWidget):
             code.setProperty("role", "secondary")
             hint(code, p.sha256)
             lay.addWidget(code)
-        elif op_id == "install-driver":
-            p = self.s.driver.package
+        elif op_id.startswith("install-driver"):
+            p = self.s.drivers[OPERATIONS[op_id].device].package
             lay.addWidget(label(p.label, "secondary", wrap=False))
-            lay.addWidget(label("for LV1 " + ", ".join(p.validated_lv1_versions), "secondary", wrap=False))
+            tried = ", ".join(p.validated_lv1_versions)
+            lay.addWidget(label(f"for LV1 {tried}" if tried else "not tried with LV1 yet", "secondary", wrap=False))
         elif op_id == "restore-factory":
             lay.addWidget(label("Select the official Behringer/Midas upate file in the next step", "secondary"))
         lay.addStretch(1)

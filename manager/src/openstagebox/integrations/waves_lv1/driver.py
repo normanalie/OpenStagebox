@@ -20,8 +20,7 @@ from ...packages.registry import Package
 from .detect import Lv1Install
 
 log = logging.getLogger(__name__)
-STAGING = "OpenStagebox.staging-"
-PREVIOUS = "OpenStagebox.previous-"
+FIRST_DEVICE = "behringer-sd8"      # its folders and records keep the names of the versions that knew only this driver
 
 
 @dataclass(frozen=True)
@@ -37,6 +36,12 @@ class DriverStatus:
                 "different": f"Installed, different build (version {self.version or 'unknown'})",
                 "foreign": "Another module uses the same name"}[self.state]
 
+    @property
+    def short(self) -> str:
+        """For the status bar, which shows every driver."""
+        return {"absent": "no driver", "current": f"driver {self.version}", "foreign": "other module",
+                "different": f"driver {self.version or 'unknown'}, not the embedded one"}[self.state]
+
 
 def _read(path: Path) -> str | None:
     try:
@@ -48,6 +53,10 @@ def _read(path: Path) -> str | None:
 class Lv1Driver:
     def __init__(self, package: Package, backups: BackupStore, state: State):
         self.package, self.backups, self.state = package, backups, state
+        # Each driver has its own names: the recovery of one must never touch the folders of another.
+        self.slot = "" if package.device == FIRST_DEVICE else package.device
+        prefix = f"OpenStagebox.{self.slot and self.slot + '.'}"
+        self.staging, self.previous = f"{prefix}staging-", f"{prefix}previous-"
 
     def _target(self, lv1: Lv1Install) -> Path:
         return lv1.modules_dir / self.package.bundle
@@ -66,7 +75,7 @@ class Lv1Driver:
 
     def check_writable(self, lv1: Lv1Install) -> None:
         """The only reliable test on Windows: create and remove a folder."""
-        probe = lv1.modules_dir / f"{STAGING}{uuid.uuid4().hex[:8]}"
+        probe = lv1.modules_dir / f"{self.staging}{uuid.uuid4().hex[:8]}"
         try:
             probe.mkdir()
             probe.rmdir()
@@ -76,13 +85,13 @@ class Lv1Driver:
     def recover(self, lv1: Lv1Install) -> None:
         """Finish or undo a switch interrupted by a crash or a power cut."""
         target = self._target(lv1)
-        for p in sorted(lv1.modules_dir.glob(f"{PREVIOUS}*")):
+        for p in sorted(lv1.modules_dir.glob(f"{self.previous}*")):
             if not target.exists():
                 p.rename(target)
                 log.warning("interrupted installation undone: %s", p.name)
             else:
                 shutil.rmtree(p, ignore_errors=True)
-        for p in lv1.modules_dir.glob(f"{STAGING}*"):
+        for p in lv1.modules_dir.glob(f"{self.staging}*"):
             shutil.rmtree(p, ignore_errors=True)
 
     def install(self, lv1: Lv1Install) -> dict:
@@ -91,7 +100,7 @@ class Lv1Driver:
         self._recover(lv1)
         status = self.status(lv1)
         target = self._target(lv1)
-        record = self.state.driver(lv1.modules_dir) or {}
+        record = self.state.driver(lv1.modules_dir, self.slot) or {}
         saved = None
         if status.state != "absent":
             saved = self._backup(target, lv1, status)
@@ -99,7 +108,7 @@ class Lv1Driver:
             self._backup(lv1.modules_dir / name, lv1, status)
 
         tag = uuid.uuid4().hex[:8]
-        staging, previous = lv1.modules_dir / f"{STAGING}{tag}", lv1.modules_dir / f"{PREVIOUS}{tag}"
+        staging, previous = lv1.modules_dir / f"{self.staging}{tag}", lv1.modules_dir / f"{self.previous}{tag}"
         try:
             shutil.copytree(self.package.file, staging, copy_function=shutil.copyfile)
             if tree_hashes(staging) != self.package.files:
@@ -119,13 +128,13 @@ class Lv1Driver:
             "package": self.package.id, "version": self.package.version, "lv1_version": lv1.version,
             "files": self.package.files, "replaced_backup": replaced,
             "replaced_lv1_version": lv1.version if saved and status.state == "foreign"
-            else record.get("replaced_lv1_version")})
+            else record.get("replaced_lv1_version")}, self.slot)
         log.info("driver %s installed in %s", self.package.version, target)
         return {"backup": saved.id if saved else None, "path": str(target), "files": len(self.package.files)}
 
     def restorable(self, lv1: Lv1Install) -> Backup | None:
         """The module that was there before OpenStagebox, if any. Raises if it cannot be restored."""
-        record = self.state.driver(lv1.modules_dir) or {}
+        record = self.state.driver(lv1.modules_dir, self.slot) or {}
         if not record.get("replaced_backup"):
             return None
         backup = self.backups.get(record["replaced_backup"])
@@ -146,7 +155,7 @@ class Lv1Driver:
         others = {p.name for p in lv1.modules_dir.iterdir()} - {target.name}
         saved = self._backup(target, lv1, status)
         tag = uuid.uuid4().hex[:8]
-        staging, previous = lv1.modules_dir / f"{STAGING}{tag}", lv1.modules_dir / f"{PREVIOUS}{tag}"
+        staging, previous = lv1.modules_dir / f"{self.staging}{tag}", lv1.modules_dir / f"{self.previous}{tag}"
         if original:
             try:
                 shutil.copytree(original.files, staging, copy_function=shutil.copyfile)
@@ -159,7 +168,7 @@ class Lv1Driver:
         self._switch(staging if original else None, target, previous)
         if not original and target.exists() or {p.name for p in lv1.modules_dir.iterdir()} - {target.name} != others:
             raise ManagerError("VERIFY_FAILED", "modules folder content after removal")
-        self.state.set_driver(lv1.modules_dir, None)
+        self.state.set_driver(lv1.modules_dir, None, self.slot)
         log.info("driver removed from %s", target)
         return {"backup": saved.id, "restored": original.id if original else None, "path": str(target)}
 

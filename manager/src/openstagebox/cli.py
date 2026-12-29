@@ -118,7 +118,8 @@ def main(argv: list[str]) -> int:
             if not s.scan():
                 print("Stagebox: none in USB update mode")
             lv1 = data["waves_lv1"]
-            print("Waves LV1: " + (f"{lv1['version']}, driver {lv1['driver']}" if "version" in lv1 else lv1["title"]))
+            print("Waves LV1: " + (f"{lv1['version']}, " + ", ".join(
+                f"{n.removesuffix('.bundle')} {d['version'] or ''} {d['state']}" for n, d in lv1["drivers"].items()) if "version" in lv1 else lv1["title"]))
             for p in s.registry.firmware + s.registry.drivers:
                 print(f"Embedded: {p.label}")
             return 0

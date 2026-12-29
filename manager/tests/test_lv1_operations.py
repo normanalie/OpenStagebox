@@ -8,7 +8,8 @@ from openstagebox.core.errors import ManagerError
 from openstagebox.core.fsutil import tree_hashes
 from openstagebox.integrations.waves_lv1 import detect
 from openstagebox.operations.base import Job, Outcome
-from openstagebox.operations.driver import CompleteInstallation, InstallDriver, UninstallDriver
+from openstagebox.operations.driver import (CompleteInstallation, InstallDriver, InstallS16Driver, UninstallDriver,
+                                            UninstallS16Driver)
 
 ALL = {"audio-safe", "keep-power"}
 
@@ -184,6 +185,45 @@ def test_backups_are_never_overwritten(services, lv1, tmp_path):
     assert len(made) == 5
     out = services.backups.export(services.backups.list()[0], tmp_path / "x.zip")
     assert out.stat().st_size > 0
+
+
+# -- two drivers side by side ---------------------------------------------------------------------
+
+def test_the_two_drivers_are_independent(services, lv1):
+    before = tree_hashes(lv1.modules)
+    sd8, s16 = services.drivers["behringer-sd8"], services.drivers["behringer-s16"]
+    run(InstallS16Driver(services))
+    assert tree_hashes(lv1.s16) == s16.package.files and not lv1.bundle.exists()
+    run(InstallDriver(services))
+    assert tree_hashes(lv1.s16) == s16.package.files and tree_hashes(lv1.bundle) == sd8.package.files
+    (lv1.s16 / "Contents/Win64/S16 Control.dll").write_bytes(b"older build")
+    assert run(InstallS16Driver(services)).components[0].detail.count("saved as") == 1          # update
+    run(UninstallDriver(services))
+    assert not lv1.bundle.exists() and tree_hashes(lv1.s16) == s16.package.files
+    assert services.state.driver(lv1.modules) is None and services.state.driver(lv1.modules, "behringer-s16")
+    run(UninstallS16Driver(services))
+    assert tree_hashes(lv1.modules) == before and not leftovers(lv1)
+
+
+def test_each_driver_gives_back_its_own_original(services, lv1):
+    for folder, text in ((lv1.bundle, b"sd8 original"), (lv1.s16, b"s16 original")):
+        (folder / "Contents").mkdir(parents=True)
+        (folder / "Contents/original.dll").write_bytes(text)
+    before = tree_hashes(lv1.modules)
+    for op in (InstallDriver, InstallS16Driver, UninstallDriver, UninstallS16Driver):
+        run(op(services))
+    assert tree_hashes(lv1.modules) == before
+
+
+def test_recovery_leaves_the_other_driver_alone(services, lv1):
+    """Power cut while the S16 driver was replaced: only the S16 driver may take its folder back."""
+    run(InstallS16Driver(services))
+    files, s16 = tree_hashes(lv1.s16), services.drivers["behringer-s16"]
+    lv1.s16.rename(lv1.modules / f"{s16.previous}abc")
+    run(InstallDriver(services))
+    assert tree_hashes(lv1.bundle) == services.driver.package.files and not lv1.s16.exists()
+    s16.recover(services.locator.find())
+    assert tree_hashes(lv1.s16) == files and not leftovers(lv1)
 
 
 # -- complete installation ------------------------------------------------------------------------

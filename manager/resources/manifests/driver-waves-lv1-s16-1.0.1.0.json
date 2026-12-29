@@ -1,0 +1,49 @@
+{
+  "kind": "driver",
+  "id": "openstagebox-lv1-s16-1.0.1.0",
+  "name": "S16 Control for Waves LV1",
+  "version": "1.0.1.0",
+  "host": "waves-lv1",
+  "device": "behringer-s16",
+  "platform": "windows",
+  "architecture": "x64",
+  "validated_lv1_versions": [
+    "16.5.267.371"
+  ],
+  "accepted_lv1_release": "16.5",
+  "mechanism": "bundle-copy",
+  "bundle": "S16 Control.bundle",
+  "path": "drivers/waves-lv1/S16 Control.bundle",
+  "vendor_device": "11,217",
+  "obsolete_bundles": [],
+  "blocking_processes": [
+    "eMotion LV1.exe",
+    "MixerCoreSG.exe"
+  ],
+  "minimum_manager_version": "0.9.2",
+  "build": {
+    "name": "S16 Control",
+    "commit": "38f0d26",
+    "date": "2026-12-22"
+  },
+  "compatible_firmware": [
+    "1.1.1"
+  ],
+  "redistribution": "OpenStagebox module. Its panel and icon use the Behringer S16 front panel picture. Contains no Waves file.",
+  "validation": "Loaded once by LV1 16.5.267.371 on Windows 11 on 2026-12-28, with one S16: the gains of the S16 were read correctly. Everything else was tested only with a simulated host and a simulated S16. Not a validated release.",
+  "limitations": [
+    "Windows x64 only.",
+    "For an S16 that already runs the OpenStagebox development image: this Manager does not program the S16."
+  ],
+  "files": {
+    "Contents/Resources/APPINFO/AppInfoS16.yaml": "a39a74def2daa2ab2e48d9607a1228be893751abaf9c3f5e25c6a6627e311549",
+    "Contents/Resources/IOM_VERSION/1000": "f5cc9bdb198119c455bec7e929632915d772f49c70b3670f202b5c970b70cbe7",
+    "Contents/Resources/PNG_/s16_inventory_icon.png": "99dec7a2a24014c6b33d15741ada44cf5db5eac4fb634e0c04e04c05954c6932",
+    "Contents/Resources/Presets/DefaultPreset.xml": "512ef9d291dfb636c084f4dec8231ee5181d1d632b28ffe6d4c9f473668efb54",
+    "Contents/Resources/REFLASH/IOBoxSendDelay.xml": "e7f2eebe7b591acb4590c9d6dda7d67f7797e9d001eb914f763fad6a140bca5f",
+    "Contents/Resources/VDID/1000": "4ba0512627d50756f036b81e49cdffb7c034a391e26f7da434f83b14699c5d1f",
+    "Contents/Resources/extensions.txt": "d41ba9d4d9fe3b1429abd83b6a47824a6da95012e9d261dc8fdcf4daf22daa87",
+    "Contents/Wfis/S16.wfi": "44f2b0d968bde7af6f6118cab3b71d9451b569e81ca0e9e59081d902fb90045d",
+    "Contents/Win64/S16 Control.dll": "7b510f3174b693888f6bb7d59a5c8ac14829df75f6fa25e1733cfd31964e85c5"
+  }
+}

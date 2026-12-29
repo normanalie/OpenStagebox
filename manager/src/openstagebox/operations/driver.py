@@ -27,10 +27,14 @@ def lv1_compatibility(package, lv1: Lv1Install) -> str:
 
 class _Lv1Operation(Operation):
     lv1: Lv1Install | None = None
+    device = "behringer-sd8"
+    model = "SD8"
+    installed = "With the stagebox selector on A1-8, it appears as Music Tribe > SD8."
+    removed = "Without the driver, set the stagebox selector to A17-24, LV1 then uses it as a DiGiGrid IOX."
 
     @property
     def driver(self):
-        return self.s.driver
+        return self.s.drivers[self.device]
 
     def _require_closed(self) -> None:
         running = self.s.locator.running(self.driver.package.blocking_processes)
@@ -58,7 +62,7 @@ class _Lv1Operation(Operation):
 
 class InstallDriver(_Lv1Operation):
     id = "install-driver"
-    title = "Install Waves LV1 I/O driver"
+    title = "Install SD8 driver for LV1"
 
     def _prepare(self, plan: Plan) -> None:
         package = self.driver.package
@@ -66,7 +70,7 @@ class InstallDriver(_Lv1Operation):
             return
         try:
             if lv1_compatibility(package, self.lv1) == "validated":
-                plan.ok("LV1 version", f"{self.lv1.version} is validated with this driver")
+                plan.ok("LV1 version", f"{self.lv1.version} has been tried with this driver")
             else:
                 plan.warn("LV1 version", f"{self.lv1.version} has not been tested with this driver")
                 plan.acknowledgements.append(Acknowledgement(
@@ -92,11 +96,11 @@ class InstallDriver(_Lv1Operation):
     def _run(self, job: Job) -> Result:
         c = self.execute(job)
         if c.outcome is Outcome.FAILED:
-            return Result(self.id, Outcome.FAILED, "The LV1 driver was not installed", [c], [c.error.next_steps],
+            return Result(self.id, Outcome.FAILED, f"The {self.model} driver was not installed", [c], [c.error.next_steps],
                           retry=self.id)
-        return Result(self.id, Outcome.VERIFIED, "LV1 driver installed", [c],
+        return Result(self.id, Outcome.VERIFIED, f"{self.model} driver installed", [c],
                       ["Start LV1. It loads the driver at start-up.",
-                       "With the stagebox selector on A1-8, it appears as Music Tribe > SD8."])
+                       self.installed])
 
     def execute(self, job: Job) -> Component:
         try:
@@ -119,7 +123,7 @@ class InstallDriver(_Lv1Operation):
 
 class UninstallDriver(_Lv1Operation):
     id = "uninstall-driver"
-    title = "Uninstall LV1 I/O driver"
+    title = "Uninstall SD8 driver"
 
     def _prepare(self, plan: Plan) -> None:
         if not self._check_host(plan):
@@ -148,12 +152,30 @@ class UninstallDriver(_Lv1Operation):
         except ManagerError as e:
             if e.code == "CANCELLED":
                 raise
-            return Result(self.id, Outcome.FAILED, "The LV1 driver was not removed",
+            return Result(self.id, Outcome.FAILED, f"The {self.model} driver was not removed",
                           [Component(NAME, Outcome.FAILED, e.what, e)], [e.next_steps], retry=self.id)
         text = "Driver removed and checked." + (" The original module was restored." if done["restored"] else "")
-        return Result(self.id, Outcome.VERIFIED, "LV1 driver removed",
+        return Result(self.id, Outcome.VERIFIED, f"{self.model} driver removed",
                       [Component(NAME, Outcome.VERIFIED, f"{text} A copy was kept as {done['backup']}.")],
-                      ["Without the driver, set the stagebox selector to A17-24, LV1 then uses it as a DiGiGrid IOX."])
+                      [self.removed])
+
+
+class _S16(_Lv1Operation):
+    """The S16 driver only: this Manager does not program the S16."""
+    device = "behringer-s16"
+    model = "S16"
+    installed = "An S16 that already runs OpenStagebox, with OUT +8 and OUT +16 off, appears as Music Tribe > S16."
+    removed = "Without the driver, LV1 uses an S16 that runs OpenStagebox only in its OUT +16 mode, as an STG-1608."
+
+
+class InstallS16Driver(_S16, InstallDriver):
+    id = "install-driver-s16"
+    title = "Install S16 driver for LV1"
+
+
+class UninstallS16Driver(_S16, UninstallDriver):
+    id = "uninstall-driver-s16"
+    title = "Uninstall S16 driver"
 
 
 class CompleteInstallation(Operation):
@@ -185,11 +207,12 @@ class CompleteInstallation(Operation):
         if drv.outcome is Outcome.FAILED:
             return Result(self.id, Outcome.PARTIAL, "Firmware written, LV1 driver not installed", [fw, drv],
                           [drv.error.next_steps, "The firmware does not need to be written again: "
-                           "run “Install Waves LV1 I/O driver” only.", *RESTART], device_key=self.firmware.device.key,
+                           "run “Install SD8 driver for LV1” only.", *RESTART], device_key=self.firmware.device.key,
                           retry=InstallDriver.id)
         return Result(self.id, fw.outcome, "Written. Check that the stagebox starts", [fw, drv],
                       [*RESTART, *CHECK_OPENSTAGEBOX, "The stagebox appears as Music Tribe > SD8."],
                       device_key=self.firmware.device.key)
 
 
-OPERATIONS = {c.id: c for c in (CompleteInstallation, InstallFirmware, InstallDriver, RestoreFactory, UninstallDriver)}
+OPERATIONS = {c.id: c for c in (CompleteInstallation, InstallFirmware, InstallDriver, RestoreFactory, UninstallDriver,
+                                InstallS16Driver, UninstallS16Driver)}

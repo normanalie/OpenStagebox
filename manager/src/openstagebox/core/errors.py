@@ -150,7 +150,7 @@ CATALOG: dict[str, _Entry] = {
     "DRIVER_ROLLBACK_FAILED": _Entry(
         "The LV1 driver folder needs attention",
         "Writing the driver files failed, and the previous files could not be put back automatically.",
-        "Do not start LV1. Run “Install Waves LV1 I/O driver” again. The previous files are in the backups folder.",
+        "Do not start LV1. Install the driver again. The previous files are in the backups folder.",
         "The driver folder may be incomplete.",
     ),
     "DRIVER_NOT_INSTALLED": _Entry(

@@ -12,7 +12,7 @@
   "sha256": "5a2d51641a9c2cf2d936416e558d645338a1ce0f51d758f384b7d56181a1d9b1",
   "minimum_manager_version": "0.9.0",
   "build": {"name": "sd8-firmware-1.1.2", "commit": "ba6783a", "date": "2026-12-28"},
-  "compatible_drivers": ["1.1.1.1"],
+  "compatible_drivers": ["1.1.2.0"],
   "redistribution": "OpenStagebox gateware and firmware. Contains no manufacturer content.",
   "validation": "NOT VALIDATED: never written to a stagebox, never used with LV1. Built with ISE 14.7, all timing constraints met, 290 pages, computed Ethernet margins positive for the slowest and fastest FPGA; firmware tests and simulations pass. Samples the ADC in the middle of each bit. That sampling point was measured on one revision A SD8 on 2026-12-20 with another image (pink noise coherence 0.99, against 0.70 at the end of the bit).",
   "limitations": [

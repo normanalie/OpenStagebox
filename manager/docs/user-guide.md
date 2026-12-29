@@ -3,7 +3,7 @@
 OpenStagebox turns a Behringer SD8 into a SoundGrid stagebox for Waves eMotion LV1. OpenStagebox Manager installs it,
 updates it and takes it out again.
 
-> This is a pre-release (0.9.1). Version 0.9.0 has programmed one real SD8 from Windows 11, both ways; 0.9.1 and the
+> This is a pre-release (0.9.2). Version 0.9.0 has programmed one real SD8 from Windows 11, both ways; 0.9.2 and the
 > firmware 1.1.2 it contains have not been tried yet. Do not rely on
 > it for a show until you have tested your own system.
 
@@ -48,13 +48,16 @@ The Manager then shows the SD8. In normal use, always switch the SD8 on **withou
 Select an operation. The Manager runs its preflight checks at once: each one reads Pending, Checking, Passed,
 Warning or Failed. The button at the bottom right stays grey until everything is ready, and the line beside it says why. You then see a summary, and nothing is changed before you confirm.
 
-- **Install OpenStagebox firmware**: installs or updates the SD8. Tick **Also install the Waves LV1 I/O driver** on the
+- **Install OpenStagebox firmware**: installs or updates the SD8. Tick **Also install the SD8 driver for LV1** on the
   next page to do both at once. If either check fails, nothing is started.
-- **Install Waves LV1 I/O driver**: installs or updates the LV1 module only. Close LV1 first.
+- **Install SD8 driver for LV1**: installs or updates the LV1 module only. Close LV1 first.
 - **Restore original firmware**: writes the official Behringer file you select.
-- **Uninstall LV1 I/O driver**: removes the module. LV1 sessions and other modules are kept.
+- **Uninstall SD8 driver**: removes the module. LV1 sessions and other modules are kept.
 
-The two driver operations are shown on Windows only.
+- **Install S16 driver for LV1**, **Uninstall S16 driver**: the same for the S16 module. It serves only an S16 that already runs
+  OpenStagebox: this Manager does not program the S16.
+
+The driver operations are shown on Windows only.
 
 While the firmware is being written, do not unplug the cable or switch the SD8 off.
 
@@ -104,7 +107,7 @@ Limits: audio at 44.1 and 48 kHz only. At 88.2 or 96 kHz, LV1 can show the SD8 a
 - **Waves LV1 is running.** Save the session and close LV1. The Manager never closes it for you.
 - **LV1 does not show the SD8.** Use port A and selector A1-8, and install the driver. Then restart LV1.
 - **Firmware installed, LV1 driver not installed.** The SD8 is ready. Solve the LV1 problem shown, then run only
-  Install Waves LV1 I/O driver.
+  Install SD8 driver for LV1.
 
 Every error has a code and says whether anything was modified. To ask for help: **File > Save diagnostic report** (or **Tools > Diagnostics**). Nothing
 is sent automatically. The report contains the stagebox serial, versions and paths, without your user name.

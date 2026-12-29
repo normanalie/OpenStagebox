@@ -228,7 +228,7 @@ def test_partial_result(gui, lv1):
     gui.click("The stagebox starts normally")
     gui.click("Install the LV1 driver")
     gui.click("Install")
-    assert "LV1 driver installed" in gui.text()
+    assert "SD8 driver installed" in gui.text()
 
 
 def test_factory_restore(gui, unit, factory_file, monkeypatch):
@@ -247,11 +247,25 @@ def test_driver_round_trip(gui, lv1):
     gui.open("install-driver")
     gui.shot("driver")
     gui.click("Install")
-    assert "LV1 driver installed" in gui.text()
+    assert "SD8 driver installed" in gui.text()
     gui.click("Done")
     gui.open("uninstall-driver")
     gui.click("Uninstall")
-    assert "LV1 driver removed" in gui.text() and not lv1.bundle.exists()
+    assert "SD8 driver removed" in gui.text() and not lv1.bundle.exists()
+
+
+def test_s16_driver_round_trip(gui, lv1):
+    gui.open("install-driver-s16")
+    gui.shot("driver-s16")
+    gui.click("Install")
+    assert "S16 driver installed" in gui.text() and lv1.s16.exists() and not lv1.bundle.exists()
+    gui.click("Done")
+    gui.idle()
+    assert "S16: driver 1.0.1.0" in gui.w.lv1_state.text() and "SD8: no driver" in gui.w.lv1_state.text()
+    gui.shot("home-s16")
+    gui.open("uninstall-driver-s16")
+    gui.click("Uninstall")
+    assert "S16 driver removed" in gui.text() and not lv1.s16.exists()
 
 
 def test_advanced(gui, usb, unit, monkeypatch, tmp_path):

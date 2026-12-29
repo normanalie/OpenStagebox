@@ -21,7 +21,7 @@ MARK = {Outcome.VERIFIED: "ok", Outcome.NEEDS_CHECK: "warning", Outcome.PARTIAL:
 WORD = {Outcome.VERIFIED: "Verified", Outcome.NEEDS_CHECK: "Check needed", Outcome.PARTIAL: "Partial",
         Outcome.FAILED: "Failed", Outcome.CANCELLED: "Cancelled"}
 WAITING = {"NO_DEVICE", "LV1_RUNNING", "MULTIPLE_DEVICES"}     # solved by the user outside the Manager
-ACTION = {"uninstall-driver": "Uninstall", "restore-factory": "Restore"}
+ACTION = {"uninstall-driver": "Uninstall", "uninstall-driver-s16": "Uninstall", "restore-factory": "Restore"}
 
 
 # Shown in Advanced options and in the log, not needed to decide.
@@ -184,7 +184,7 @@ class OperationPage(QWidget):
             self.body.addWidget(self._file_block())
         no_file = self.op_id == "restore-factory" and not self.file
         if self.op_id == "complete-installation" or self.op_id == "install-firmware" and self.offer_driver:
-            both = QCheckBox("Also install the Waves LV1 I/O driver")
+            both = QCheckBox("Also install the SD8 driver for LV1")
             both.setChecked(self.op_id == "complete-installation")
             both.toggled.connect(self._with_driver)
             self.body.addWidget(both)

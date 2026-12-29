@@ -23,7 +23,7 @@ def _resources() -> str:
         raise RuntimeError(f"damaged: {bad}")
     for p in r.firmware + r.drivers:
         p.verify()
-    return f"{len(r.firmware)} firmware, {len(r.drivers)} driver, all hashes match"
+    return f"{len(r.firmware)} firmware, {len(r.drivers)} drivers, all hashes match"
 
 
 def _usb() -> str:

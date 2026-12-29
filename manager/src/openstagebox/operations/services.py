@@ -28,7 +28,9 @@ class Services:
         self.state = State(paths.state)
         self.backups = BackupStore(paths.driver_backups)
         self.locator = locator or Lv1Locator(self.state.setting("lv1_folder"))
-        self.driver = Lv1Driver(self.registry.driver_for_host(), self.backups, self.state)
+        self.drivers = {d: Lv1Driver(self.registry.driver_for_host(device=d), self.backups, self.state)
+                        for d in sorted({p.device for p in self.registry.drivers}, reverse=True)}
+        self.driver = self.drivers["behringer-sd8"]          # goes with the embedded firmware
         self._lock_file = lock_file or Path(tempfile.gettempdir()) / "openstagebox-manager.lock"
         self.selected_key: str | None = None      # unit chosen by the user when several are connected
 

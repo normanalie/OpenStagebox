@@ -36,16 +36,16 @@ def fake_artifacts(res: Path) -> None:
     bit.write_bytes(start + fields + b"e" + len(payload).to_bytes(4, "big") + payload)
     d.update(size=bit.stat().st_size, sha256=sha256_file(bit))
     write_json(f, d)
-    f = next((res / "manifests").glob("driver-*.json"))
-    d = json.loads(f.read_text("utf-8"))
-    bundle = res / d["path"]
-    for name in d["files"]:
-        (bundle / name).parent.mkdir(parents=True, exist_ok=True)
-        content = {"SD8.wfi": '<version value="1.1.2"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
-        text = next((v for k, v in content.items() if name.endswith(k)), f"placeholder for {name}")
-        (bundle / name).write_bytes(text.encode())
-    d["files"] = tree_hashes(bundle)
-    write_json(f, d)
+    for f in (res / "manifests").glob("driver-*.json"):
+        d = json.loads(f.read_text("utf-8"))
+        bundle = res / d["path"]
+        for name in d["files"]:
+            (bundle / name).parent.mkdir(parents=True, exist_ok=True)
+            content = {".wfi": f'<version value="{d["compatible_firmware"][0]}"/>', "VDID/1000": d["vendor_device"], "IOM_VERSION/1000": d["version"]}
+            text = next((v for k, v in content.items() if name.endswith(k)), f"placeholder for {name}")
+            (bundle / name).write_bytes(text.encode())
+        d["files"] = tree_hashes(bundle)
+        write_json(f, d)
     write_json(res / INDEX, {"files": tree_hashes(res)})
 
 
@@ -94,7 +94,7 @@ def lv1(tmp_path, monkeypatch):
         version, arch, processes = LV1_VERSION, "x64", []
     host = Host()
     host.folder, host.modules = folder, modules
-    host.bundle = modules / "SD8 Control.bundle"
+    host.bundle, host.s16 = modules / "SD8 Control.bundle", modules / "S16 Control.bundle"
     monkeypatch.setattr(system, "file_version", lambda p: host.version)
     monkeypatch.setattr(system, "pe_architecture", lambda p: host.arch)
     monkeypatch.setattr(system, "running_processes", lambda: ["explorer.exe", *host.processes])

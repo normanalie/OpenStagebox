@@ -1,6 +1,6 @@
 # Validation status
 
-Firmware 1.1.2 (build ba6783a), LV1 driver 1.1.1.1 and OpenStagebox Manager 0.9.1 wait for their first test. The
+Firmware 1.1.2 (build ba6783a), SD8 driver 1.1.2.0 and OpenStagebox Manager 0.9.2 wait for their first test. The
 **Hardware** lines below were obtained on or before 2026-12-18 with firmware 1.1.1 (build 73cb996 unless noted), LV1
 driver 1.1.1.0 or 1.0.1.1 and Manager 0.9.0. They do not validate the new files.
 
@@ -63,7 +63,8 @@ The S16 module is not in this table: it was never loaded by LV1
 
 | Item | Status | Detail |
 |---|---|---|
-| **Driver 1.1.1.1** loaded by LV1, no update proposed with firmware 1.1.2 | **Pending** | same code as 1.1.1.0 |
+| **SD8 driver 1.1.2.0** loaded by LV1, no update proposed with firmware 1.1.2 | **Pending** | **Simulated**: `host_harness.exe` on Windows 11 |
+| S16 driver 1.0.1.0 loaded by LV1 | **Hardware**, once | one S16, LV1 16.5.267.371, 2026-12-28: gains read correctly; the rest **Simulated** |
 | Loaded by LV1, device shown as Music Tribe > SD8 | **Hardware** | build 1.0.1.1, the exact DLL and icon that `make bundle` gave before 1.1.1.0. Version 1.1.1.0 changes only the module version (2 bytes of the DLL): loaded by LV1, installed by Manager build `7f0ddc34`, 2026-12-18 |
 | Gain, 48 V and clock from LV1 | **Hardware** | with firmware build 73cb996 too, 2026-12-18 |
 | Interface, presets, clock hand-over | **Hardware** | |
@@ -76,7 +77,7 @@ The S16 module is not in this table: it was never loaded by LV1
 
 | Item | Status | Detail |
 |---|---|---|
-| **Manager 0.9.1** on a real SD8 | **Pending** | USB data for firmware 1.1.2 identical to that of the development tool: **Software** |
+| **Manager 0.9.2** on a real SD8, two drivers in a real LV1 | **Pending** | USB data for firmware 1.1.2 identical to that of the development tool: **Software** |
 | Complete operations, errors, rollback | **Simulated** | 103 tests on macOS with the release files; 102 and one skipped on Windows |
 | USB data identical to that of the development tool used on the real SD8 | **Software** | byte for byte |
 | Recognition of the official 3.1 file, refusal of 3.0 | **Software** | |

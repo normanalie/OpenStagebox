@@ -22,7 +22,7 @@ firmware-program: need-device-$(DEVICE)
 	$(MAKE) -C firmware/targets/$(DEVICE) fw
 
 driver: need-target-$(TARGET)
-	$(MAKE) -C drivers/$(TARGET) bundle
+	$(MAKE) -C drivers/$(TARGET) bundle s16
 
 need-device-sd8 need-device-s16 need-target-waves-lv1: ;
 need-device-%:

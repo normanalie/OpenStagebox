@@ -41,7 +41,7 @@ From the command line:
 The Manager writes the audio/network part every time, and the controller part only if the SD8 has an older controller
 version. OpenStagebox does not replace the controller firmware.
 
-Restoring the stagebox does not remove the LV1 driver. Use **Uninstall LV1 I/O driver** for that.
+Restoring the stagebox does not remove the LV1 driver. Use **Uninstall SD8 driver** for that.
 
 ## Interrupted programming
 
