@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Program a development gateware on a Behringer SD8 (revision A) over USB, from the command line.
+"""Program a gateware on a Behringer SD8 (revision A) or S16 (Xilinx FPGA) over USB, from the command line.
 
     python3 tools/flashing/sd8_flash.py build/firmware/sd8/ise/top.bit --dry-run
     python3 tools/flashing/sd8_flash.py build/firmware/sd8/ise/top.bit
     python3 tools/flashing/sd8_flash.py --factory Behringer_SD8_SD16_Firmware.zip
+    python3 tools/flashing/sd8_flash.py --device s16 build/firmware/s16/ise/flash.bit
 
 For developers. Everyone else uses OpenStagebox Manager. Both share one implementation of the USB
 protocol: manager/src/openstagebox/flashing.
 
-The SD8 must be in its update mode: connect USB first, then power on. --dry-run opens no device.
+Update mode, SD8: connect USB first, then power on. S16: hold CONFIG while you power it on, USB connected.
+--dry-run opens no device.
+
+Both stageboxes have the same FPGA, and an SD8 image must never go to an S16. An image is therefore for the SD8 unless
+--device s16 says otherwise, a released file is recognised by its hash, and the USB identifier must match.
 Needs hidapi (pip install hidapi), except for --dry-run.
 """
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 MANAGER = Path(__file__).resolve().parents[2] / "manager"
@@ -28,14 +34,21 @@ from openstagebox.flashing.base import Image  # noqa: E402
 from openstagebox.packages.registry import Registry  # noqa: E402
 
 PARTITION = 512              # pages in the configuration memory: nothing larger exists
-IDCODE = 0x02230093          # XC3S1400A, revision A
+IDCODE = 0x02230093          # XC3S1400A, both stageboxes
 
 
 def load(a, registry) -> tuple[str, Image]:
+    device = f"behringer-{a.device}"
     if a.factory:
-        f = factory.load(a.factory, registry.factory)
+        f = factory.load(a.factory, registry.factory[device])
+        if not registry.factory[device]["write_controller"]:
+            f = replace(f, image=replace(f.image, controller=None))
         return f"Behringer firmware {f.version}, controller {f.controller_version}", f.image
-    return a.gateware.name, Image(sdx_protocol.strip_bit_header(a.gateware.read_bytes()))
+    data = a.gateware.read_bytes()
+    known = next((p for p in registry.firmware if p.sha256 == hashlib.sha256(data).hexdigest()), None)
+    if known and known.device != device:
+        raise ManagerError("WRONG_PACKAGE", f"{a.gateware.name} is {known.label}, not an image for the {a.device.upper()}")
+    return a.gateware.name, Image(sdx_protocol.strip_bit_header(data), device)
 
 
 def select(backend, registry, serial):
@@ -52,8 +65,9 @@ def select(backend, registry, serial):
 
 def main(argv=None, api=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("gateware", nargs="?", type=Path, help="ISE output (.bit or .bin) for revision A")
+    ap.add_argument("gateware", nargs="?", type=Path, help="ISE output (.bit or .bin) for the Xilinx revision")
     ap.add_argument("--factory", type=Path, metavar="FILE", help="official Behringer update (.zip or .exe): restores it")
+    ap.add_argument("--device", choices=("sd8", "s16"), default="sd8", help="model the image is made for (default: sd8)")
     ap.add_argument("--dry-run", action="store_true", help="check the file and stop, without opening any device")
     ap.add_argument("--serial", help="USB serial number, when several stageboxes are connected")
     ap.add_argument("--allow-unproven-size", action="store_true",
@@ -79,7 +93,7 @@ def main(argv=None, api=None) -> int:
             print("dry run: no device opened")
             return 0
         device = select(backend, registry, a.serial)
-        print(f"{device.name}, {device.revision.name}, controller {device.controller_version}, serial {device.raw.serial}")
+        print(f"{device.name}, {device.revision.name}, controller {device.controller_version or 'not reported'}, serial {device.raw.serial}")
         print("This replaces the content of its configuration memory. Keep USB and mains connected.")
         if not a.yes and input("Type YES to program it: ") != "YES":
             print("cancelled, nothing written")

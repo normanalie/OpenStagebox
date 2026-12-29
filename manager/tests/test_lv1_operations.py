@@ -8,8 +8,7 @@ from openstagebox.core.errors import ManagerError
 from openstagebox.core.fsutil import tree_hashes
 from openstagebox.integrations.waves_lv1 import detect
 from openstagebox.operations.base import Job, Outcome
-from openstagebox.operations.driver import (CompleteInstallation, InstallDriver, InstallS16Driver, UninstallDriver,
-                                            UninstallS16Driver)
+from openstagebox.operations.driver import CompleteInstallation, InstallDriver, UninstallDriver
 
 ALL = {"audio-safe", "keep-power"}
 
@@ -18,6 +17,15 @@ def run(op, acks=frozenset()):
     plan = op.prepare()
     assert plan.ready, plan.error
     return op.run(Job(), set(acks))
+
+
+def run_s16(services, op):
+    """The same operation with the S16 selected, then back to the SD8."""
+    services.choose_model("behringer-s16")
+    try:
+        return run(op(services))
+    finally:
+        services.choose_model("behringer-sd8")
 
 
 def leftovers(lv1):
@@ -192,16 +200,16 @@ def test_backups_are_never_overwritten(services, lv1, tmp_path):
 def test_the_two_drivers_are_independent(services, lv1):
     before = tree_hashes(lv1.modules)
     sd8, s16 = services.drivers["behringer-sd8"], services.drivers["behringer-s16"]
-    run(InstallS16Driver(services))
+    run_s16(services, InstallDriver)
     assert tree_hashes(lv1.s16) == s16.package.files and not lv1.bundle.exists()
     run(InstallDriver(services))
     assert tree_hashes(lv1.s16) == s16.package.files and tree_hashes(lv1.bundle) == sd8.package.files
     (lv1.s16 / "Contents/Win64/S16 Control.dll").write_bytes(b"older build")
-    assert run(InstallS16Driver(services)).components[0].detail.count("saved as") == 1          # update
+    assert run_s16(services, InstallDriver).components[0].detail.count("saved as") == 1          # update
     run(UninstallDriver(services))
     assert not lv1.bundle.exists() and tree_hashes(lv1.s16) == s16.package.files
     assert services.state.driver(lv1.modules) is None and services.state.driver(lv1.modules, "behringer-s16")
-    run(UninstallS16Driver(services))
+    run_s16(services, UninstallDriver)
     assert tree_hashes(lv1.modules) == before and not leftovers(lv1)
 
 
@@ -210,14 +218,15 @@ def test_each_driver_gives_back_its_own_original(services, lv1):
         (folder / "Contents").mkdir(parents=True)
         (folder / "Contents/original.dll").write_bytes(text)
     before = tree_hashes(lv1.modules)
-    for op in (InstallDriver, InstallS16Driver, UninstallDriver, UninstallS16Driver):
+    for op in (InstallDriver, UninstallDriver):
         run(op(services))
+        run_s16(services, op)
     assert tree_hashes(lv1.modules) == before
 
 
 def test_recovery_leaves_the_other_driver_alone(services, lv1):
     """Power cut while the S16 driver was replaced: only the S16 driver may take its folder back."""
-    run(InstallS16Driver(services))
+    run_s16(services, InstallDriver)
     files, s16 = tree_hashes(lv1.s16), services.drivers["behringer-s16"]
     lv1.s16.rename(lv1.modules / f"{s16.previous}abc")
     run(InstallDriver(services))
@@ -256,3 +265,11 @@ def test_firmware_failure_leaves_lv1_alone(services, unit, lv1):
     unit.unplug_after = 100
     r = run(CompleteInstallation(services), ALL)
     assert r.outcome is Outcome.FAILED and not lv1.bundle.exists()
+
+
+def test_complete_installation_of_an_s16(services, usb, unit, s16_unit, lv1):
+    services.choose_model("behringer-s16")
+    usb.devices[:] = [s16_unit]
+    r = run(CompleteInstallation(services), ALL | {"s16-controller"})
+    assert r.outcome is Outcome.VERIFIED and s16_unit.restarted and lv1.s16.exists() and not lv1.bundle.exists()
+    assert "The stagebox appears as Music Tribe > S16." in r.next_steps

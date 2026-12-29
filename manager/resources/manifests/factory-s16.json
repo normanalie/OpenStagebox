@@ -1,0 +1,27 @@
+{
+  "device": "behringer-s16",
+  "revision": "A",
+  "write_controller": false,
+  "note": "SHA-256 of the payloads inside the official Behringer S16 updater. No manufacturer content is stored here. The controller payload only identifies the updater: this Manager never writes it.",
+  "payloads": {
+    "fpga": {
+      "symbol": "_fpgabin",
+      "size": 510008
+    },
+    "controller": {
+      "symbol": "_mcubin",
+      "size": 16384
+    }
+  },
+  "releases": [
+    {
+      "version": "3.1",
+      "controller_version": "3.1",
+      "sha256": {
+        "fpga": "8b7072a7adcb65de46ac2820d628402395fc2f8b281ee5993e1b1eab48ef1fb5",
+        "controller": "cf1a2185aff4928c5b690c2f48bfc3abb75e476c3ec696ad20c14745d9749634"
+      }
+    }
+  ],
+  "validated": "FPGA part written once on an S16 with a Xilinx FPGA (2026-12-29): 250 blocks acknowledged. The S16 was programmed with OpenStagebox right after: its start-up with this restored part was not observed."
+}

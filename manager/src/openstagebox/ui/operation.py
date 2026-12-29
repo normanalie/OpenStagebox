@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QPlainTextEdi
 from ..core.errors import ManagerError
 from ..operations.base import Job, Outcome
 from ..operations.driver import OPERATIONS
+from ..operations.models import MODELS
 from ..platform import system
 from . import theme
 from .widgets import (ActionBar, Confirmation, Facts, PortLed, StatusMark, StatusRow, button, clear, content, label, line,
@@ -20,12 +21,12 @@ MARK = {Outcome.VERIFIED: "ok", Outcome.NEEDS_CHECK: "warning", Outcome.PARTIAL:
         Outcome.FAILED: "blocked", Outcome.CANCELLED: "neutral"}
 WORD = {Outcome.VERIFIED: "Verified", Outcome.NEEDS_CHECK: "Check needed", Outcome.PARTIAL: "Partial",
         Outcome.FAILED: "Failed", Outcome.CANCELLED: "Cancelled"}
-WAITING = {"NO_DEVICE", "LV1_RUNNING", "MULTIPLE_DEVICES"}     # solved by the user outside the Manager
-ACTION = {"uninstall-driver": "Uninstall", "uninstall-driver-s16": "Uninstall", "restore-factory": "Restore"}
+WAITING = {"NO_DEVICE", "OTHER_STAGEBOX", "LV1_RUNNING", "MULTIPLE_DEVICES"}     # solved by the user outside the Manager
+ACTION = {"uninstall-driver": "Uninstall", "restore-factory": "Restore"}
 
 
 # Shown in Advanced options and in the log, not needed to decide.
-QUIET = {"Serial", "Controller firmware", "Driver folder", "Not readable over USB", "Nothing to restore", "Not installed",
+QUIET = {"Serial", "Controller firmware", "Driver folder", "Not readable over USB", "Not reported over USB", "Nothing to restore", "Not installed",
          "No existing file is replaced"}
 
 
@@ -149,7 +150,7 @@ class OperationPage(QWidget):
         self.stack.setCurrentIndex(0)
         self.bar.progress.hide()
         cls = OPERATIONS[self.op_id]
-        self.title.setText(cls.title)
+        self.title.setText(f"{self.model.name}: {cls.title[0].lower() + cls.title[1:]}")
         self.op = cls(self.s, self.file) if self.op_id == "restore-factory" else cls(self.s)
         self.go.setText(ACTION.get(self.op_id, "Install"))
         self.go.setEnabled(False)
@@ -184,7 +185,7 @@ class OperationPage(QWidget):
             self.body.addWidget(self._file_block())
         no_file = self.op_id == "restore-factory" and not self.file
         if self.op_id == "complete-installation" or self.op_id == "install-firmware" and self.offer_driver:
-            both = QCheckBox("Also install the SD8 driver for LV1")
+            both = QCheckBox(f"Also install the {self.model.short} driver for LV1")
             both.setChecked(self.op_id == "complete-installation")
             both.toggled.connect(self._with_driver)
             self.body.addWidget(both)
@@ -244,16 +245,20 @@ class OperationPage(QWidget):
         else:
             self.bar.say(f"Ready. {self.go.text()} starts the operation.")
 
+    @property
+    def model(self):
+        return MODELS[self.s.model]
+
     def _file_block(self) -> QWidget:
         box, col = section("Official Behringer file, version 3.1", spacing=theme.S2)
-        col.addWidget(label("This software does not include Behringer firmware. Download “SD8/SD16 Firmware ” "
-                            "from the official website, then select the .zip or the here.", "secondary"))
+        col.addWidget(label(f"This software does not include Behringer firmware. Download “{self.model.file_name}” "
+                            "from the official website, then select the .zip here.", "secondary"))
         name = mono(self.file.name) if self.file else label("No file selected", "muted")
         col.addLayout(row(button("Select file…", self._choose_file), name, None))
         return box
 
     def _choose_file(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "Behringer SD8/SD16 update", "", "Behringer update (*.zip *.exe)")
+        f, _ = QFileDialog.getOpenFileName(self, f"Behringer {self.model.short} update", "", "Behringer update (*.zip *.exe)")
         if f:
             self.file = Path(f)
             self.check()
@@ -354,7 +359,7 @@ class OperationPage(QWidget):
         self.outcome.addWidget(box)
         if result.next_steps:
             self.outcome.addWidget(self._steps(result.next_steps, failed))
-        if result.device_key and self.op_id != "restore-factory":
+        if result.device_key and self.op_id != "restore-factory" and self.model.port_leds:
             self.outcome.addWidget(self._led_block())
         self.outcome.addStretch(1)
         self.bar.say({Outcome.VERIFIED: "Verified.", Outcome.NEEDS_CHECK: "Start-up to check.",
@@ -426,11 +431,7 @@ class OperationPage(QWidget):
         col.addLayout(headline("blocked" if not ok else "warning" if partial else "ok", title))
         col.addWidget(label(
             "THIS FIRMWARE IS NOT READY FOR LIVE USE." if ok else
-            "The USB update mode is still available:\n"
-            "1. Check that the USB cable was unplugged when you switched the stagebox on. With USB connected, it stays "
-            "in update mode with its LEDs off.\n"
-            "2. If it still does not start, switch it off, connect USB, switch it on and install the firmware again.\n"
-            "3. If that fails too, use “Restore original firmware”.", selectable=True))
+            f"The USB update mode is still available:\n{self.model.no_start}", selectable=True))
         self.outcome.addWidget(box)
         self.outcome.addStretch(1)
         self.bar.say("Start-up reported as normal." if ok else "Start-up reported as failed.", "ok" if ok else "blocked")

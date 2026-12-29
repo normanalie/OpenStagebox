@@ -1,4 +1,4 @@
-"""SD8/SD16 USB update protocol: pure functions, no I/O.
+"""SD8/SD16 and S16 USB update protocol: pure functions, no I/O.
 
 The only implementation of this protocol in the project: tools/flashing/sd8_flash.py uses it too.
 tests/test_protocol.py checks it against the reports of the flasher that programmed a real revision A
@@ -52,9 +52,9 @@ def is_ack(report: bytes, number: int) -> bool:
     return report[:4] == struct.pack("<2sH", b"F+", number)
 
 
-def fpga_pages(image: bytes) -> list[tuple[int, bytes]]:
+def fpga_pages(image: bytes, length_cap: int = LENGTH_CAP) -> list[tuple[int, bytes]]:
     """(page number, data) in natural order. Page 0 starts with the length field."""
-    length = len(image) if len(image) + 4 <= PLAIN_PAGES * PAGE else min(len(image), LENGTH_CAP)
+    length = len(image) if len(image) + 4 <= PLAIN_PAGES * PAGE else min(len(image), length_cap)
     stream = struct.pack(">I", length) + image
     return [(FPGA_PAGE_BASE + i // PAGE, stream[i:i + PAGE]) for i in range(0, len(stream), PAGE)]
 

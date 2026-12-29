@@ -1,4 +1,4 @@
-"""USB HID programming backend for the SD8/SD16 update mode.
+"""USB HID programming backend for the update mode of the SD8/SD16 and of the S16.
 
 The update mode is permanent in the stagebox and is never written by this backend, which is what
 makes an interrupted programming recoverable. It has no read command: content cannot be backed up
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 from typing import Protocol
 
 from ...core.errors import ManagerError
@@ -18,9 +19,23 @@ from . import sdx_protocol as p
 log = logging.getLogger(__name__)
 
 VID = 0x1397
-PIDS = (0x00D5, 0x00F5)
+PIDS = (0x00D5, 0x00F5, 0x00D2, 0x00F6)
 ATTEMPTS = 4
-MAX_PAGES = 290          # largest image proven on a revision A board (id1 and id2, 2026-12-14)
+MAX_PAGES = 290          # largest image proven on hardware (SD8 revision A 2026-12-14, S16 2026-12-29)
+
+
+@dataclass(frozen=True)
+class Target:
+    device: str                      # the only model whose images may go to this USB identifier
+    length_cap: int                  # length field of the manufacturer's own image, known not to erase everything
+    controller_size: int | None      # None: the controller firmware is never written
+
+
+# The SD8 and the S16 have the same FPGA, so the configuration data cannot tell their images apart. An SD8 image drives a
+# line of the S16 that a gate of its output board drives too: it must never reach an S16. Hence this table, checked here
+# whatever the interface, the manifest or the tool in front asked for.
+TARGETS = {0x00D5: Target("behringer-sd8", p.LENGTH_CAP, p.CONTROLLER_SIZE),
+           0x00D2: Target("behringer-s16", 510008, None)}
 
 
 class HidHandle(Protocol):
@@ -74,22 +89,27 @@ class SdxHidBackend:
         return list(seen.values())
 
     def validate(self, device: DetectedDevice, image: Image) -> None:
-        if not device.revision or device.raw.pid != 0x00D5:
+        target = TARGETS.get(device.raw.pid)
+        if not target or not device.revision or not device.revision.supported or device.revision.usb_pid != device.raw.pid \
+                or device.definition.id != target.device:
             raise ManagerError("UNSUPPORTED_DEVICE", f"pid {device.raw.pid:04x}")
+        if image.device != target.device:
+            raise ManagerError("WRONG_PACKAGE", f"image for {image.device or 'an unknown model'}, connected: {target.device}")
         idcode = p.xilinx_idcode(image.fpga)
         if idcode != device.revision.fpga_idcode:
             raise ManagerError("WRONG_PACKAGE", f"IDCODE {idcode and hex(idcode)}, "
                                                 f"expected {device.revision.fpga_idcode:#x}")
-        n = len(p.fpga_pages(image.fpga))
+        n = len(p.fpga_pages(image.fpga, target.length_cap))
         if n > self.max_pages:
             raise ManagerError("WRONG_PACKAGE", f"{n} pages, at most {self.max_pages} are proven")
-        if image.controller is not None and len(image.controller) != p.CONTROLLER_SIZE:
+        if image.controller is not None and len(image.controller) != target.controller_size:
             raise ManagerError("FACTORY_FILE_INVALID", "controller size")
 
     def program(self, device: DetectedDevice, image: Image, progress: Progress) -> WriteReport:
         self.validate(device, image)
         h = self._open(device)
-        jobs = [("Writing firmware", pg, d) for pg, d in p.send_order(p.fpga_pages(image.fpga))]
+        jobs = [("Writing firmware", pg, d) for pg, d in p.send_order(
+            p.fpga_pages(image.fpga, TARGETS[device.raw.pid].length_cap))]
         if image.controller is not None:
             jobs += [("Writing controller firmware", pg, d) for pg, d in p.controller_pages(image.controller)]
         retries = 0

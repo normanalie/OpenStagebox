@@ -11,6 +11,7 @@ from .core.errors import ManagerError
 from .diagnostics import log, report
 from .operations.base import Event, Job, Outcome
 from .operations.driver import OPERATIONS
+from .operations.models import MODELS, SD8
 from .operations.services import Services
 from .platform.paths import DataPaths
 
@@ -28,6 +29,8 @@ def parser() -> argparse.ArgumentParser:
         p = sub.add_parser(op.id, help=op.title)
         p.add_argument("--yes", action="store_true", help="accept every confirmation listed by the checks")
         p.add_argument("--check-only", action="store_true", help="run the checks and stop: changes nothing")
+        p.add_argument("--model", choices=[m.short.lower() for m in MODELS.values()], default=SD8.short.lower(),
+                       help="model to work on (default: sd8). The other models are refused")
         p.add_argument("--device", help="serial of the stagebox, when several are connected")
         p.add_argument("--lv1-folder", help="folder that contains eMotion LV1.exe")
         if op.id == "restore-factory":
@@ -56,6 +59,7 @@ def _print_error(e: ManagerError) -> None:
 
 
 def _operation(s: Services, a) -> int:
+    s.model = next(m.id for m in MODELS.values() if m.short.lower() == a.model)      # for this command only
     cls = OPERATIONS[a.command]
     op = cls(s, Path(a.file)) if a.command == "restore-factory" else cls(s)
     s.selected_key = a.device

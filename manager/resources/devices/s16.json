@@ -2,13 +2,46 @@
   "id": "behringer-s16",
   "manufacturer": "Behringer",
   "model": "S16",
-  "enabled": false,
-  "backend": null,
-  "usb_vid": null,
-  "product_pattern": null,
-  "revisions": [],
+  "enabled": true,
+  "backend": "sdx-usb-hid",
+  "usb_vid": "0x1397",
+  "product_pattern": "S16(?: +(?P<major>[0-9A-F]{2})\\.(?P<minor>[0-9A-F]{2}))? *",
+  "revisions": [
+    {
+      "id": "A",
+      "name": "Xilinx FPGA",
+      "supported": true,
+      "usb_pid": "0x00D2",
+      "fpga": "XC3S1400A",
+      "fpga_idcode": "0x02230093",
+      "factory_restore": true
+    },
+    {
+      "id": "B",
+      "name": "Lattice FPGA",
+      "supported": false,
+      "usb_pid": "0x00F6",
+      "fpga": "LFE5U-25F",
+      "fpga_idcode": "0x41111043",
+      "factory_restore": false,
+      "note": "No OpenStagebox firmware exists for this revision, and no unit has been tested."
+    }
+  ],
   "controller_versions": [],
+  "capabilities": {
+    "detection": "USB update mode only: CONFIG held while the stagebox is switched on, USB connected",
+    "read_installed_firmware_version": false,
+    "firmware_backup": false,
+    "firmware_read_back": false,
+    "recovery": "The USB update mode is never rewritten. An interrupted programming is repeated."
+  },
+  "host_integrations": [
+    "waves-lv1"
+  ],
   "limitations": [
-    "Planned. Hardware identifiers and programming method are unknown."
+    "Experimental: tried on one S16.",
+    "Audio at 44.1 and 48 kHz only.",
+    "The network connection uses AES50 port A.",
+    "Needs the Behringer controller firmware 3.1, which the S16 does not report over USB."
   ]
 }

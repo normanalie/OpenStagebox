@@ -10,8 +10,8 @@
 #   RATES     2 (default) or 4: sample rates announced to the network
 #   IDENTITY  empty: S16 and STG-1608, chosen by the output range in register 0x0E; D: test image
 #   FWDEFS    extra firmware definitions, for a test image
-# Produces top.bit (start-up on the JTAG clock) and top.svf for volatile JTAG loading only: no USB update
-# file is made for the S16, and this .bit must not be written to its flash.
+# Produces flash.bit, for the USB update mode, and top.bit (start-up on the JTAG clock) with top.svf for volatile
+# JTAG loading: top.bit must not be written to the flash memory. Same placed and routed design in both.
 set -e
 . "$(dirname "$0")/remote.sh"
 ise_config 'C:\openstagebox\s16'
@@ -26,6 +26,6 @@ cp $T/rtl/top.v $T/rtl/soc.v $T/rtl/dna.v $T/rtl/front_meter.v $T/rtl/cpu/rv32i.
    $T/ise/top.prj $T/ise/top.xst $T/ise/build.bat $T/ise/impact_svf.txt "$S"/
 cp $T/constraints/s16.ucf "$S"/top.ucf
 cp "$OUT"/fw/fw.hex "$OUT"/fw/fw1.hex "$S"/     # ISE reads them next to the sources
-ise_build top.bit top.svf top.par top.twr top_min.twr top_pad.txt top.syr xst.log ngd.log map.log par.log trce.log bitgen.log impact.log top_map.mrp
+ise_build flash.bit bitgen_flash.log top.bit top.svf top.par top.twr top_min.twr top_pad.txt top.syr xst.log ngd.log map.log par.log trce.log bitgen.log impact.log top_map.mrp
 # The loop through the PHY is not covered by the constraints: refuse an unsafe image.
 python3 toolchains/xilinx-ise/check_rmii.py "$OUT"

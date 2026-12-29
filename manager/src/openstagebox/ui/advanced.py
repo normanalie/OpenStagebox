@@ -153,7 +153,7 @@ class AdvancedPage(QWidget):
             ("Interface", ("mono", d.raw.path.decode("utf-8", "replace"))), ("Model", d.name),
             ("Revision", r.name if r else "Not recognised"),
             ("FPGA", ("mono", f"{r.fpga}, IDCODE {r.fpga_idcode:#010x}") if r else "Unknown"),
-            ("Controller firmware", ("mono", d.controller_version or "Unknown")),
+            ("Controller firmware", ("mono", d.controller_version or "Not reported over USB")),
             ("Programming", f"{d.definition.backend}, acknowledged block by block" if d.definition else "None"),
             ("Support", ("ok", "Supported") if d.supported else ("blocked", d.problem))])
 
@@ -169,6 +169,9 @@ class AdvancedPage(QWidget):
                       ("Compatibility", problem.title if problem else "Accepted")])
 
     def _select(self) -> None:
+        d = next((d for d in self.devices if d.key == self.choice.currentData()), None)
+        if d and self.s.other_model(d):            # choosing a unit is choosing its model too
+            self.s.choose_model(d.definition.id)
         self.s.selected_key = self.choice.currentData()
         self.rescan.emit()
 

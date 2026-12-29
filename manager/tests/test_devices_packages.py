@@ -42,13 +42,34 @@ def test_identification(reg, device, problem):
         assert reg.firmware_for(d).id == "openstagebox-sd8-1.1.2"
 
 
-def test_only_sd8_is_enabled(reg):
-    assert [d.id for d in reg.devices if d.enabled] == ["behringer-sd8"]
+@pytest.mark.parametrize("device, problem", [
+    (raw("S16", 0x00D2), None),
+    (raw("S16  03.10", 0x00D2), None),
+    (raw("S16", 0x00F6), "UNSUPPORTED_DEVICE"),          # Lattice FPGA
+    (raw("S16", 0x00D5), "UNKNOWN_REVISION"),            # name and USB identifier disagree
+    (raw("SD8  03.00", 0x00D2), "UNKNOWN_REVISION"),
+    (raw("S160", 0x00D2), "UNKNOWN_REVISION"),
+])
+def test_s16_identification(reg, device, problem):
+    d = identify(device, reg.devices)
+    assert d.problem == problem
+    if not problem:
+        assert (d.name, d.revision.id) == ("Behringer S16", "A")
+        assert reg.firmware_for(d).id == "openstagebox-s16-1.1.1"
+
+
+def test_enabled_devices(reg):
+    from openstagebox.flashing.backends import sdx_hid
+    from openstagebox.operations.models import MODELS
+    assert {d.id for d in reg.devices if d.enabled} == {"behringer-sd8", "behringer-s16"} == set(MODELS)
+    assert {t.device for t in sdx_hid.TARGETS.values()} == set(MODELS)
+    for m in MODELS:                 # each model has its own firmware, driver and official files
+        assert reg.compatible(reg.firmware_of(m), reg.driver_for_host(device=m)) and reg.factory[m]["device"] == m
     assert {d.model for d in reg.devices} == {"SD8", "SD16", "S16", "S32", "DL8", "DL16", "DL32"}
 
 
 def test_packages_are_intact_and_compatible(reg):
-    fw, drv = reg.firmware[0], reg.driver_for_host()
+    fw, drv = reg.firmware_of("behringer-sd8"), reg.driver_for_host()
     fw.verify()
     drv.verify()
     assert reg.compatible(fw, drv)
@@ -60,7 +81,7 @@ def test_one_driver_per_stagebox(reg):
     assert (sd8.bundle, sd8.vendor_device, s16.bundle, s16.vendor_device) == \
         ("SD8 Control.bundle", "11,216", "S16 Control.bundle", "11,217")
     s16.verify()
-    assert not reg.compatible(reg.firmware[0], s16), "the S16 driver never goes with the SD8 firmware"
+    assert not reg.compatible(reg.firmware_of("behringer-sd8"), s16), "the S16 driver never goes with the SD8 firmware"
     with pytest.raises(ManagerError):
         reg.driver_for_host(device="behringer-x")
 
@@ -77,7 +98,7 @@ def test_newest_compatible_package_is_selected(resource_copy, monkeypatch):
 
 def test_corrupted_resources_are_refused(resource_copy):
     r = Registry(resource_copy)
-    fw, drv = r.firmware[0], r.driver_for_host()
+    fw, drv = r.firmware_of("behringer-sd8"), r.driver_for_host()
     data = bytearray(fw.file.read_bytes())
     data[300000] ^= 1
     fw.file.write_bytes(data)

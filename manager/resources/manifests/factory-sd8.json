@@ -1,6 +1,7 @@
 {
   "device": "behringer-sd8",
   "revision": "A",
+  "write_controller": true,
   "note": "SHA-256 of the payloads inside the official Behringer updaters. No manufacturer content is stored here.",
   "payloads": {
     "fpga": {

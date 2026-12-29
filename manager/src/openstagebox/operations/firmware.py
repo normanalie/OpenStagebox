@@ -9,6 +9,7 @@ from ..flashing import factory
 from ..flashing.base import Image
 from ..packages.registry import version_key
 from .base import Acknowledgement, Component, Job, Operation, Outcome, Plan, Result
+from .models import MODELS
 
 log = logging.getLogger(__name__)
 
@@ -18,24 +19,16 @@ SAFE_AUDIO = Acknowledgement(
 POWER = Acknowledgement(
     "keep-power", "Keep power and USB connected.")
 
-RESTART = ["Switch the stagebox off.", "Unplug the USB cable. With USB connected, it always starts in update mode.",
-           "Switch it on again."]
-CHECK_OPENSTAGEBOX = [
-    "Set the rear output selector to A1-8 (SD8 mode), or to A17-24 without the LV1 driver (IOX mode)."
-    "A9-16 is reserved.",
-    "Connect AES50 port A to the SoundGrid network switch.",
-    "The LED of port A must turn green within 15 seconds. It flashes red briefly until LV1 takes the stagebox.",
-]
-CHECK_FACTORY = [
-    "With nothing on the AES50 ports, their LEDs flash red. Connect your console to AES50 port A: the LED turns green.",
-]
-
 
 def device_summary(plan: Plan, device, state) -> None:
     plan.summary += [("Stagebox", device.name), ("Hardware", device.revision.name), ("Serial", device.key),
-                     ("Controller firmware", f"Behringer {device.controller_version}")]
+                     ("Controller firmware", controller(device))]
     record = state.device(device.key)
     plan.summary.append(("Installed firmware", describe_record(record)))
+
+
+def controller(device) -> str:
+    return f"Behringer {device.controller_version}" if device.controller_version else "Not reported over USB"
 
 
 def describe_record(record: dict | None) -> str:
@@ -49,7 +42,7 @@ def describe_record(record: dict | None) -> str:
 
 def program(op: Operation, job: Job, device, image: Image, label: str, version: str | None) -> Component:
     """Send an image to the device and keep the local record truthful at every moment."""
-    s = op.s
+    s, model = op.s, MODELS[device.definition.id]
     job.step("Checking the stagebox again")
     current = s.device()
     if not current.same_unit(device):
@@ -63,6 +56,9 @@ def program(op: Operation, job: Job, device, image: Image, label: str, version: 
         report = backend.program(device, image, lambda done, total, what: job.step(what, done, total, critical=True))
     except ManagerError as e:
         s.state.set_device(device.key, status="interrupted")
+        if e.code in ("COMM_TIMEOUT", "DEVICE_LOST"):       # how to come back is not the same on every model
+            e.next_steps = ("The stagebox keeps its USB update mode, so it can be programmed again:\n" + model.connect +
+                            "\n4. Run the operation again. Until it completes, the stagebox will not start normally.")
         return Component("Stagebox firmware", Outcome.FAILED, e.what, e)
     s.state.set_device(device.key, status="written", detail=report.detail)
     if report.read_back:
@@ -71,7 +67,13 @@ def program(op: Operation, job: Job, device, image: Image, label: str, version: 
                      f"{label} written: the stagebox acknowledged all {report.blocks} blocks.")
 
 
-class InstallFirmware(Operation):
+class _Firmware(Operation):
+    def __init__(self, services):
+        super().__init__(services)
+        self.model = MODELS[services.model]
+
+
+class InstallFirmware(_Firmware):
     id = "install-firmware"
     title = "Install OpenStagebox firmware"
 
@@ -87,11 +89,11 @@ class InstallFirmware(Operation):
             plan.ok("Model and hardware revision", f"{self.device.name}, {self.device.revision.name}")
         except ManagerError as e:
             return plan.block("Model and hardware revision", e)
-        plan.ok("Controller firmware", f"Version {self.device.controller_version}")
+        plan.ok("Controller firmware", controller(self.device))
         try:
             data = self.package.firmware_image()
             plan.ok("Firmware integrity", f"SHA-256 {self.package.sha256[:16]}…")
-            self.image = Image(data)
+            self.image = Image(data, self.package.device)
             self.s.backend(self.device).validate(self.device, self.image)
             plan.ok("Firmware matches the stagebox", self.package.label)
         except ManagerError as e:
@@ -99,7 +101,7 @@ class InstallFirmware(Operation):
         plan.warn("Backup", "Going back needs the Behringer file.")
         device_summary(plan, self.device, self.s.state)
         plan.summary.append(("Firmware to install", self.package.label))
-        plan.acknowledgements += [SAFE_AUDIO, POWER]
+        plan.acknowledgements += [SAFE_AUDIO, *self.model.acknowledgements, POWER]
         record = self.s.state.device(self.device.key) or {}
         if record.get("version") and version_key(record["version"]) > version_key(self.package.version):
             plan.warn("Version", f"Version {record['version']} was written before. This is a downgrade.")
@@ -112,13 +114,13 @@ class InstallFirmware(Operation):
             return Result(self.id, Outcome.FAILED, "The firmware was not installed", [c], [c.error.next_steps],
                           retry=self.id)
         return Result(self.id, c.outcome, "Firmware written. Check that the stagebox starts", [c],
-                      RESTART + CHECK_OPENSTAGEBOX, device_key=self.device.key)
+                      [*self.model.restart, *self.model.check], device_key=self.device.key)
 
     def execute(self, job: Job) -> Component:
         return program(self, job, self.device, self.image, self.package.label, self.package.version)
 
 
-class RestoreFactory(Operation):
+class RestoreFactory(_Firmware):
     id = "restore-factory"
     title = "Restore original firmware"
 
@@ -131,7 +133,7 @@ class RestoreFactory(Operation):
         try:
             if not self.file:
                 raise ManagerError("FACTORY_FILE_INVALID", "no file", what="No factory firmware file was selected.")
-            self.firmware = factory.load(Path(self.file), self.s.registry.factory)
+            self.firmware = factory.load(Path(self.file), self.s.registry.factory[self.model.id])
             plan.ok("Factory firmware file", f"Official Behringer {self.firmware.version} ({self.firmware.source})")
         except ManagerError as e:
             plan.block("Factory firmware file", e)
@@ -140,7 +142,7 @@ class RestoreFactory(Operation):
             plan.ok("Stagebox detected", f"{d.name}, {d.key}")
         except ManagerError as e:
             return plan.block("Stagebox detected", e)
-        known = self.s.registry.factory
+        known = self.s.registry.factory[self.model.id]
         # An outdated controller is fine here: this operation is precisely what updates it.
         if d.problem not in (None, "CONTROLLER_OUTDATED"):
             return plan.block("Model and hardware revision", ManagerError(d.problem, d.raw.product))
@@ -149,8 +151,10 @@ class RestoreFactory(Operation):
         plan.ok("Model and hardware revision", f"{d.name}, {d.revision.name}")
         if not self.firmware:
             return
-        update_controller = d.controller_version != self.firmware.controller_version
-        self.image = Image(self.firmware.image.fpga, self.firmware.image.controller if update_controller else None)
+        # `write_controller` false: this Manager never touches the controller of that model.
+        update_controller = known["write_controller"] and d.controller_version != self.firmware.controller_version
+        self.image = Image(self.firmware.image.fpga, self.firmware.image.device,
+                           self.firmware.image.controller if update_controller else None)
         try:
             self.s.backend(d).validate(d, self.image)
             plan.ok("Firmware matches the stagebox", f"Behringer {self.firmware.version}")
@@ -159,7 +163,7 @@ class RestoreFactory(Operation):
         device_summary(plan, d, self.s.state)
         plan.summary += [("Firmware to install", f"Behringer {self.firmware.version} (factory)"),
                          ("Controller update", f"Yes, to {self.firmware.controller_version}" if update_controller
-                          else "Not needed, already 3.x")]
+                          else "Not needed, already 3.x" if known["write_controller"] else "Never written")]
         plan.acknowledgements += [SAFE_AUDIO, POWER]
 
     def _run(self, job: Job) -> Result:
@@ -168,4 +172,4 @@ class RestoreFactory(Operation):
             return Result(self.id, Outcome.FAILED, "The factory firmware was not restored", [c],
                           [c.error.next_steps], retry=self.id)
         return Result(self.id, c.outcome, "Factory firmware written. Check that the stagebox starts", [c],
-                      RESTART + CHECK_FACTORY, device_key=self.device.key)
+                      [*self.model.restart, *self.model.check_factory], device_key=self.device.key)

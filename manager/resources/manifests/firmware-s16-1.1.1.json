@@ -1,0 +1,34 @@
+{
+  "kind": "firmware",
+  "id": "openstagebox-s16-1.1.1",
+  "name": "OpenStagebox for S16",
+  "version": "1.1.1",
+  "device": "behringer-s16",
+  "revisions": [
+    "A"
+  ],
+  "format": "xilinx-bit",
+  "backend": "sdx-usb-hid",
+  "path": "firmware/s16/openstagebox-s16-1.1.1.bit",
+  "size": 592891,
+  "sha256": "40ac68362391ee8ca0003496f0e5795f3388835b55415ece581b85c4afe41bcd",
+  "minimum_manager_version": "0.9.1",
+  "build": {
+    "name": "s16-startup-gains",
+    "commit": "a5c5526",
+    "date": "2026-12-29"
+  },
+  "compatible_drivers": [
+    "1.0.1.0"
+  ],
+  "redistribution": "OpenStagebox gateware and firmware. Contains no manufacturer content.",
+  "validation": "Experimental, one S16. Written over USB on 2026-12-29 (291 blocks acknowledged, no retry): it starts from its memory, LV1 finds it, the 16 gains and the 48 V kept by the S16 are read at start-up, no damaged frame in the first readings. The same design loaded over JTAG was measured in LV1 at 48 kHz on IN 1, IN 9, OUT 1 and OUT 8, with gains from -2.5 to 45 dB, and received no damaged frame in 40 minutes.",
+  "limitations": [
+    "Experimental: one S16, Xilinx FPGA.",
+    "44.1 and 48 kHz only.",
+    "Network on port A only, 100 Mb/s.",
+    "Headphone, ADAT and AES3 are not used. The gains cannot be changed from the front panel while LV1 controls the S16.",
+    "48 V kept by the S16 comes back at start-up.",
+    "It announces version 1.1.1 to LV1, like its driver. This number is not related to the SD8 firmware 1.1.1."
+  ]
+}

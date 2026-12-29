@@ -110,7 +110,8 @@ class Registry:
                 if d.get("kind") in ("firmware", "driver"):
                     validate_manifest(d, p.name)
                     packages.append(Package(d, root))
-            self.factory = json.loads((root / "manifests/factory-sd8.json").read_text("utf-8"))
+            known = [json.loads(p.read_text("utf-8")) for p in sorted((root / "manifests").glob("factory-*.json"))]
+            self.factory = {d["device"]: d for d in known}
         except (OSError, ValueError, KeyError) as e:
             raise ManagerError("RESOURCE_CORRUPTED", repr(e)) from e
         self.firmware = [p for p in packages if p.kind == "firmware"]
@@ -137,6 +138,10 @@ class Registry:
         if not usable:
             raise ManagerError("WRONG_PACKAGE", f"no package for {device.definition.id} rev {device.revision.id}")
         return max(usable, key=lambda p: version_key(p.version))
+
+    def firmware_of(self, device_id: str) -> Package:
+        """The embedded firmware of a model, whether or not a unit is connected."""
+        return max((p for p in self.firmware if p.device == device_id), key=lambda p: version_key(p.version))
 
     def driver_for_host(self, host: str = "waves-lv1", device: str = "behringer-sd8") -> Package:
         usable = [p for p in self.drivers if p.host == host and p.device == device

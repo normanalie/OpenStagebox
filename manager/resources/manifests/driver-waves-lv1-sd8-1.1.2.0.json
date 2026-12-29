@@ -30,7 +30,7 @@
     "1.1.2"
   ],
   "redistribution": "OpenStagebox module. Its panel and icon use the Behringer SD8 front panel picture. Contains no Waves file.",
-  "validation": "NOT VALIDATED: never loaded by LV1. Tested on Windows 11 with a simulated host and a simulated SD8: settings made while another one is sent, or while the SD8 connects, are kept and leave the other channels as they are. SD8.wfi names firmware 1.1.2; with an older firmware LV1 may propose an update, which must be refused.",
+  "validation": "Loaded by LV1 with one SD8 running firmware 1.1.2 on 2026-12-29: gains from -2.5 to 45 dB set in LV1 and found again by measurement. The two faults it corrects (a lost setting, 48 V switched off on the other channels) were replayed only with a simulated host and a simulated SD8. SD8.wfi names firmware 1.1.2; with an older firmware LV1 may propose an update, which must be refused.",
   "limitations": [
     "Windows x64 only.",
     "At 88.2 and 96 kHz, LV1 is not told that the SD8 has no audio."

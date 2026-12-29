@@ -82,7 +82,7 @@ def content(program: Path) -> list[str]:
 
 def no_manufacturer_content(program: Path) -> int:
     """No packaged file may be one of the known manufacturer payloads."""
-    factory = {h for r in Registry(resource_root()).factory["releases"] for h in r["sha256"].values()}
+    factory = {h for f in Registry(resource_root()).factory.values() for r in f["releases"] for h in r["sha256"].values()}
     if program.is_dir():
         blobs = [p.read_bytes() for p in program.rglob("*") if p.is_file()]
     else:

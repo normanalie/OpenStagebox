@@ -363,13 +363,17 @@ class StageboxPicture(QWidget):
 
     WIDTH = 224
 
-    def __init__(self, picture: Path):
+    def __init__(self):
         super().__init__()
         self._on = False
+        self._pixmap = QPixmap()
+
+    def load(self, picture: Path, text: str) -> None:
         self._pixmap = QPixmap(str(picture))
         ratio = self._pixmap.height() / self._pixmap.width() if not self._pixmap.isNull() else 0.3
         self.setFixedSize(self.WIDTH, round(self.WIDTH * ratio))
-        self.setAccessibleName("Behringer SD8 front panel, AES50 tagged SoundGrid")
+        self.setAccessibleName(text)
+        self.update()
 
     def sizeHint(self) -> QSize:
         return self.size()

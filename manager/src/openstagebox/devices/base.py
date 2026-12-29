@@ -31,9 +31,9 @@ class DeviceDefinition:
     enabled: bool
     backend: str | None
     usb_vid: int | None
-    product_pattern: str | None          # regex on the USB product string: groups major, minor
+    product_pattern: str | None          # regex on the USB product string: groups major, minor (may be absent from it)
     revisions: tuple[HardwareRevision, ...]
-    controller_versions: tuple[str, ...]  # original controller firmware OpenStagebox works with
+    controller_versions: tuple[str, ...]  # original controller firmware OpenStagebox works with; empty: not reported
     capabilities: dict = field(default_factory=dict)
     host_integrations: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
@@ -106,13 +106,13 @@ def identify(raw: RawDevice, definitions: list[DeviceDefinition]) -> DetectedDev
         m = re.fullmatch(d.product_pattern, raw.product.strip("\0"))
         if not m:
             continue
-        version = f"{m['major']}.{m['minor']}"
+        version = f"{m['major']}.{m['minor']}" if m["major"] else None
         rev = d.revision_for_pid(raw.pid)
         if not rev:
             return DetectedDevice(raw, d, None, version, "UNKNOWN_REVISION")
         if not d.enabled or not rev.supported:
             return DetectedDevice(raw, d, rev, version, "UNSUPPORTED_DEVICE")
-        if version not in d.controller_versions:
+        if d.controller_versions and version not in d.controller_versions:
             return DetectedDevice(raw, d, rev, version, "CONTROLLER_OUTDATED")
         return DetectedDevice(raw, d, rev, version)
     return DetectedDevice(raw, None, None, None, "UNKNOWN_REVISION")

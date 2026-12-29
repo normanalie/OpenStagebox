@@ -62,6 +62,13 @@ class Driver:
         self.w.home.cards[operation_id].click()
         self.idle()
 
+    def model(self, name):
+        box = self.w.home.model
+        box.setCurrentIndex(box.findText(name))
+        box.activated.emit(box.currentIndex())            # what a click in the list does
+        self.idle()
+        self.idle()
+
     def open(self, operation_id):
         self.select(operation_id)
         self.click(self.w.home.go.text())
@@ -121,7 +128,7 @@ def test_home_without_stagebox(gui, usb):
     gui.w.refresh()
     gui.idle()
     gui.idle()
-    assert "No stagebox detected" in gui.text() and not gui.w.home.go.isEnabled()
+    assert "No SD8 detected" in gui.text() and not gui.w.home.go.isEnabled()
     assert {w.mark._status for w in gui.w.home.lines} == {"pending"}, "pending, never passed, without a stagebox"
     gui.shot("home-empty")
     usb.devices[:] = [SimulatedStagebox("SD8  01.03")]
@@ -255,15 +262,15 @@ def test_driver_round_trip(gui, lv1):
 
 
 def test_s16_driver_round_trip(gui, lv1):
-    gui.open("install-driver-s16")
+    gui.model("Behringer S16")
+    gui.open("install-driver")
     gui.shot("driver-s16")
     gui.click("Install")
     assert "S16 driver installed" in gui.text() and lv1.s16.exists() and not lv1.bundle.exists()
     gui.click("Done")
     gui.idle()
-    assert "S16: driver 1.0.1.0" in gui.w.lv1_state.text() and "SD8: no driver" in gui.w.lv1_state.text()
-    gui.shot("home-s16")
-    gui.open("uninstall-driver-s16")
+    assert "S16: driver 1.0.1.0" in gui.w.lv1_state.text() and "SD8" not in gui.w.lv1_state.text()
+    gui.open("uninstall-driver")
     gui.click("Uninstall")
     assert "S16 driver removed" in gui.text() and not lv1.s16.exists()
 
@@ -310,3 +317,67 @@ def test_keyboard(gui):
     gui.op.leave()
     assert gui.w.pages.currentWidget() is home
     assert system.description()
+
+
+def test_model_list_shows_one_stagebox_at_a_time(gui, usb, unit, s16_unit):
+    home = gui.w.home
+    assert [home.model.itemText(i) for i in range(home.model.count())] == ["Behringer SD8", "Behringer S16"]
+    assert "OpenStagebox for SD8 1.1.2" in gui.text() and "S16" not in gui.text()
+    usb.devices[:] = [s16_unit]
+    gui.w.refresh()
+    gui.idle()
+    gui.idle()
+    assert "Behringer S16 connected" in gui.text() and "Behringer SD8 is selected" in gui.text()
+    assert home.model.currentText() == "Behringer SD8", "the list never changes by itself"
+    assert not home.go.isEnabled()
+    gui.shot("home-other-model")
+    gui.model("Behringer S16")
+    text = gui.text()
+    assert "OpenStagebox for S16 1.1.1" in text and "SD8" not in text and "Not reported over USB" in text
+    assert home.go.isEnabled() and "S16" in home.picture.accessibleName()
+    gui.shot("home-s16")
+    gui.click(home.go.text())
+    assert "Behringer S16: install OpenStagebox firmware" in gui.text() and "official Behringer firmware 3.1" in gui.text()
+    gui.shot("confirm-s16")
+    gui.accept_all()
+    gui.click("Install")
+    assert s16_unit.restarted and not unit.reports
+    assert "without holding CONFIG" in gui.text() and "Port LEDs" not in gui.text() and "A1-8" not in gui.text()
+    gui.shot("result-s16")
+    gui.click("It does not start")
+    assert "CONFIG" in gui.text()
+    gui.click("Done")
+    usb.devices.clear()
+    gui.w.refresh()
+    gui.idle()
+    gui.idle()
+    assert "No S16 detected" in gui.text() and "Hold CONFIG" in gui.text()
+    gui.shot("home-s16-empty")
+    gui.select("restore-factory")
+    gui.w.open_operation("restore-factory")
+    gui.idle()
+    assert "S16 Firmware 3.1" in gui.text()
+
+
+def test_model_list_is_locked_during_an_operation(gui):
+    gui.open("install-firmware")
+    gui.accept_all()
+    states = []
+    gui.w.worker.event.connect(lambda e: states.append(gui.w.home.model.isEnabled()) if e.critical else None)
+    gui.click("Install")
+    assert states and not any(states) and gui.w.home.model.isEnabled()
+
+
+def test_choosing_a_unit_in_advanced_options_selects_its_model(gui, usb, s16_unit):
+    usb.devices.append(s16_unit)
+    gui.w.refresh()
+    gui.idle()
+    gui.w.action("Advanced options...").trigger()
+    gui.idle()
+    adv = gui.w.advanced
+    adv.choice.setCurrentIndex(next(i for i in range(adv.choice.count()) if "S16" in adv.choice.itemText(i)))
+    adv._select()
+    gui.idle()
+    gui.w.open_home()
+    gui.idle()
+    assert gui.w.home.model.currentText() == "Behringer S16" and gui.w.home.go.isEnabled()

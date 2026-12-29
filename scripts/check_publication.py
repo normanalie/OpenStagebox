@@ -25,14 +25,15 @@ ROOT = Path(__file__).resolve().parents[1]
 TEXT = {".md", ".py", ".c", ".h", ".v", ".ucf", ".S", ".ld", ".prj", ".xst", ".bat", ".sh", ".ps1", ".json", ".txt",
         ".yml", ".yaml", ".toml", ".spec", ".example", ".svg", ".cfg"}
 NAMES = {"Makefile", "LICENSE", ".gitignore", ".gitattributes", "NOTICE"}
-PICTURES = {*(f"manager/resources/assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png")),
+PICTURES = {*(f"manager/resources/assets/{n}" for n in ("check.png", "icon.icns", "icon.ico", "icon.png", "sd8_soundgrid.png",
+                                                  "s16_soundgrid.png")),
             # Behringer SD8 front panel picture: owner's decision of 2026-12-18 (AGENTS.md, rule 1).
             *(f"drivers/waves-lv1/assets/{n}" for n in ("sd8_face.png", "sd8_icon.png")),
             # Behringer S16 front panel picture: owner's decision of 2026-12-22 (AGENTS.md, rule 1).
             *(f"drivers/waves-lv1/assets/{n}" for n in ("s16_face.png", "s16_icon.png")),
-            # screenshots of the Manager for the installation guide (they show the same SD8 picture)
+            # screenshots of the Manager for the installation guide (they show the same pictures)
             *(f"docs/user/images/manager/{n}.png" for n in ("home-empty", "home", "confirm", "progress", "result",
-                                                            "confirmed", "driver", "factory-ready"))}
+                                                            "confirmed", "driver", "factory-ready", "home-s16"))}
 OUTPUTS = {".git", "build", "dist", "__pycache__", ".venv", ".venv-build", ".pytest_cache"}
 MAX = 300_000
 PATTERNS = {
