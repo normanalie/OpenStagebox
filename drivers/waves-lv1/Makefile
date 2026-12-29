@@ -1,10 +1,11 @@
-# SD8 Control, the OpenStagebox I/O module for Waves LV1 (Windows x64). Cross-compiled with
+# SD8 Control and S16 Control, the OpenStagebox I/O modules for Waves LV1 (Windows x64). Cross-compiled with
 # mingw-w64 (macOS: brew install mingw-w64; Debian/Ubuntu: apt install mingw-w64; Windows: MSYS2).
 #
 #   make            everything below
 #   make bundle     build/bundle/SD8 Control.bundle, what the Manager embeds
 #   make setup      build/SD8ControlSetup.exe, small stand-alone installer for driver development
 #   make tests      build/host_harness.exe and build/render_panel.exe, to run on Windows
+#   make s16        the same for the S16, in build/s16/
 CC := x86_64-w64-mingw32-gcc
 CFLAGS := -O2 -Wall -Wextra -Werror -std=c11
 B ?= build
@@ -22,6 +23,10 @@ IMAGE_BASE := 0x25a360000
 # (assets/). The panel masks AES50 lamp B and tags "SoundGrid" over "AES50" when it draws it.
 FACE_BMP ?= $(B)/sd8_face.bmp
 ICON_PNG ?= assets/sd8_icon.png
+
+# S16. Its module has another load address than the SD8 one: LV1 loads both.
+S16 := $(B)/s16
+IMAGE_BASE_S16 := 0x25b360000
 
 all: bundle setup tests
 bundle: $(B)/sd8_paquet.bin
@@ -51,10 +56,35 @@ $(B)/render_panel.exe: tests/render_panel.c $(DEV)/panel.c $(DEV)/sd8.h $(FACE_B
 	$(CC) $(CFLAGS) -I$(DEV) -DSD8_NATIF -DPANNEAU_ESSAI -DIMAGE_BMP='"$(FACE_BMP)"' -o $@ $< $(DEV)/panel.c \
 	  -lgdi32 -luser32
 
-$(B):
+# -- S16 --
+s16: $(S16)/s16_paquet.bin $(S16)/S16ControlSetup.exe $(S16)/host_harness.exe $(S16)/render_panel.exe
+
+$(S16)/s16_face.bmp: assets/png_to_bmp.py assets/s16_face.png | $(S16)
+	$(PYTHON) $^ $@
+
+$(S16)/s16_natif.dll: devices/s16/driver.c devices/s16/panel.c devices/s16/s16.h $(S16)/s16_face.bmp
+	$(CC) $(CFLAGS) -DIMAGE_BMP='"$(S16)/s16_face.bmp"' -shared -static-libgcc -s \
+	  -Wl,--image-base,$(IMAGE_BASE_S16) \
+	  -o $@ devices/s16/driver.c devices/s16/panel.c -lgdi32 -luser32 -lmsimg32
+
+$(S16)/s16_paquet.bin: bundle/make_bundle.py $(S16)/s16_natif.dll assets/s16_icon.png
+	rm -rf "$(S16)/bundle"
+	$(PYTHON) bundle/make_bundle.py --appareil s16 --dll $(S16)/s16_natif.dll --icone assets/s16_icon.png --sortie $(S16)
+
+$(S16)/S16ControlSetup.exe: bundle/setup.c $(S16)/s16_paquet.bin
+	$(CC) $(CFLAGS) -Wno-format-truncation -DNOM='"S16"' -DJOURNAL='"s16"' -DPAQUET='"$(S16)/s16_paquet.bin"' -o $@ $<
+
+$(S16)/host_harness.exe: tests/s16/host_harness.c | $(S16)
+	$(CC) $(CFLAGS) -o $@ $<
+
+$(S16)/render_panel.exe: tests/s16/render_panel.c devices/s16/panel.c devices/s16/s16.h $(S16)/s16_face.bmp
+	$(CC) $(CFLAGS) -Idevices/s16 -DPANNEAU_ESSAI -DIMAGE_BMP='"$(S16)/s16_face.bmp"' -o $@ $< devices/s16/panel.c \
+	  -lgdi32 -luser32
+
+$(B) $(S16):
 	mkdir -p $@
 
 clean:
 	rm -rf $(B)
 
-.PHONY: all bundle setup tests clean
+.PHONY: all bundle setup tests s16 clean

@@ -77,7 +77,8 @@ The Device DNA identifies one unit. Remove it from logs before publishing them.
    online. If the result differs from the version in the driver package, LV1 shows "Incompatible devices".
 2. Once online, the driver reads `0x10`.
 3. If LV1 supplied a preset (session), the driver sends all gains (`0x12`) and the 48 V mask (`0x13`). Otherwise it
-   reads `0x11` and adopts the state of the stagebox.
+   reads `0x11` and adopts the state of the stagebox. From driver 1.1.2.0, it repeats `0x11` until the stagebox replies
+   and sends nothing before; a channel already set by LV1 or the panel keeps its new value, which is sent next.
 4. It reports each gain and 48 V state to LV1.
 5. While the panel is open, it reads `0x04` ten times per second.
 

@@ -58,6 +58,9 @@ system. See [firmware build and test](firmware-build-and-test.md).
 
 ## LV1 driver
 
+The S16 module is not in this table: it was never loaded by LV1
+([status](../../drivers/waves-lv1/README.md#s16-control)).
+
 | Item | Status | Detail |
 |---|---|---|
 | **Driver 1.1.1.1** loaded by LV1, no update proposed with firmware 1.1.2 | **Pending** | same code as 1.1.1.0 |

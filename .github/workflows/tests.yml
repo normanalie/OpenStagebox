@@ -12,6 +12,7 @@ jobs:
       - run: python3 scripts/check_publication.py && python3 scripts/check_publication.py --history && python3 scripts/check_links.py
       - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf mingw-w64
       - run: make driver TARGET=waves-lv1
+      - run: make -C drivers/waves-lv1 s16
       - run: make test-firmware CROSS=riscv64-unknown-elf-
   manager:
     strategy:

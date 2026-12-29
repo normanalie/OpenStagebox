@@ -14,4 +14,5 @@ tests, and lower amplifiers first. There is no fitness for live use until a rele
 
 **Manufacturer content.** The repository and the releases contain no firmware or software of a manufacturer. You provide
 the official file yourself if you want to restore it. The only manufacturer content is the Behringer SD8 front panel
-picture, used by the LV1 panel, the Manager and this documentation.
+picture, used by the LV1 panel, the Manager and this documentation, and the Behringer S16 front panel picture, used by
+the LV1 panel of the S16.

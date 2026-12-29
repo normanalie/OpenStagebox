@@ -9,6 +9,7 @@ an official specification, and the project is not affiliated with Waves Audio.
 | This page | frames, services, audio streams, clock, capabilities |
 | [Device identity](device-identity.md) | how the stagebox presents itself, MAC address |
 | [SD8 tunnel](sd8-tunnel.md) | private gain, 48 V and meter commands between the LV1 driver and the firmware |
+| [S16 tunnel](s16-tunnel.md) | the same for the S16 module |
 
 Claims are marked **Verified** (tried on hardware), **External** (documented by another project), **Inferred**
 (deduced, not proven) or **Unknown**.
@@ -119,6 +120,11 @@ commercial device described by WavesProtocol.
 | Receive delay | about 50 samples, roughly 1 ms at 48 kHz |
 | Converter format | 24 bits |
 | Network | 100 Mb/s full duplex, port A |
+
+These limits are those of the SD8 target. LV1 fills a stream up to about 1,500 bytes per frame (11 channels at 32
+samples, **Verified** on a S16 with 16 inputs patched), so a device with more than 8 inputs needs wider streams: the S16
+target takes up to 18 channels per sent stream and 16 per received stream, within 1,500 bytes
+([S16 stream limits](../../../firmware/targets/s16/README.md#stream-limits)).
 
 Received packets are stored before their checksum is verified, so a corrupted packet can be heard. An output that
 receives nothing for 255 samples is muted.
@@ -252,13 +258,19 @@ inputs and outputs: on the commercial device it describes, both are 4, which mad
 | 20, 22 | receive latency, minimum and maximum | 16, 496, copied from the reference device, not checked |
 | 28, 30 | maximum streams and maximum bytes per `set_config` | 64, 1200, copied, not checked |
 | 34 | number of rate entries | 2 |
-| 36 | rate entries, 16 bytes each: kind, rate, first input, inputs, first output, outputs | 8 x 8 (SD8), 12 x 10 (IOX) |
+| 36 | rate entries, 16 bytes each: kind, rate, first output, **outputs**, first input, **inputs** (see below) | 8 x 8 (SD8), 12 x 10 (IOX) |
 
 Values of offsets 8 and 10 seen on other systems: 4 and 4 on a small commercial interface, 64 and 64 on a large
 commercial stagebox, 18 and 64 on the computer driver (**External**). LV1 compares them with the streams a patch needs.
 With a test image announcing 1 and 1, LV1 never sent the SD8 a configuration with more streams: the extra link was not
 created, did not appear in the routing view, and no message was shown (**Verified**, LV1 16.5, one server). The first
 link made keeps the stream. LV1 has a message that names the endpoint and the bundle limit; it did not appear.
+
+In each rate entry LV1 reads the **outputs at +10 and the inputs at +14** (**Verified**, LV1 16.5, on a 16-input device
+announcing 18 inputs and 12 outputs). With the opposite order, which the reference model and the SD8 target use,
+LV1 routed only 12 inputs, never asked for the others and showed no message. Swapping the two fields made all 16
+inputs routable. The SD8 identity announces 8 and 8 and is not affected; the IOX identity (12 inputs, 10 outputs)
+is limited to 10 inputs until the SD8 target is fixed.
 
 The block size range is not enforced by LV1 (**Verified**, LV1 16.5, one server). LV1 sets the samples per packet of
 the streams to and from the server from its Server Network Buffer: 8 for 40 and 56, 16 for 80 and 112, 32 for 160

@@ -9,7 +9,7 @@ manufacturer.** The layout and file names follow the convention that LV1 expects
 | `Win64/SD8 Control.dll` | compiled from `devices/sd8/driver.c` and `panel.c` | the module, with the panel picture inside |
 | `Wfis/SD8.wfi` | `make_bundle.py` | versions that LV1 compares with the stagebox |
 | `Resources/VDID/1000` | `make_bundle.py` | vendor and device handled: `11,216` |
-| `Resources/IOM_VERSION/1000` | `make_bundle.py` | module version: `1.1.1.1` |
+| `Resources/IOM_VERSION/1000` | `make_bundle.py` | module version: `1.1.2.0` |
 | `Resources/APPINFO/AppInfoSD8.yaml` | `make_bundle.py` | `assignment_priority` of the device. Exact effect **Unknown** |
 | `Resources/extensions.txt` | `make_bundle.py` | file extension of the `PNG_` and `Presets` folders. **Inferred** |
 | `Resources/Presets/DefaultPreset.xml` | `make_bundle.py` | default rate and clock source. YAML text despite the extension |
@@ -40,7 +40,7 @@ The image is blank because the stagebox cannot be updated over the network. `mak
 future firmware that would support it; do not use it today.
 
 LV1 accepted the original build of this bundle with firmware 1.1.1, without proposing an update (**Verified**).
-The pair 1.1.1.1 and 1.1.2 has not been tried.
+The pair 1.1.2.0 and 1.1.2 has not been tried.
 
 ## Values that must match
 

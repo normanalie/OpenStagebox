@@ -11,6 +11,7 @@ Windows computer is needed to run the tests, and a licensed LV1 to try the resul
 | `devices/sd8/panel.c` | control panel: Win32 and GDI, touch and mouse |
 | `devices/sd8/sd8.h` | interface between the two |
 | `assets/sd8_face.png`, `assets/sd8_icon.png` | Behringer SD8 front panel picture and inventory icon |
+| `assets/s16_face.png`, `assets/s16_icon.png` | the same for the [S16](#s16) |
 | `assets/png_to_bmp.py` | turns the picture into the BMP the DLL includes |
 | `bundle/make_bundle.py` | creates the bundle and the installer payload |
 | `bundle/setup.c` | stand-alone console installer |
@@ -92,6 +93,18 @@ The simulated SD8 of `host_harness.c` is also the reference for the
 Keep the call order of `host_harness.c`. LV1 reads the tunnel version **before** it reports the device online. An
 earlier version of the module waited for "online", passed its tests because the harness used another order, and was
 rejected by LV1 as incompatible.
+
+### S16
+
+`make -C drivers/waves-lv1 s16` builds the S16 module and its own `host_harness.exe` and `render_panel.exe` in
+`build/s16/`; run them the same way, with `S16 Control`. The two devices share the bundle generator, the installer source
+and the picture converter. The module and the panel are copies, as
+[adding a stagebox](../../developer/adding-a-stagebox.md#sharing-code) asks while only one of them works on hardware.
+
+Two deliberate differences in `driver.c`, both checked by `tests/s16/host_harness.c`. A reply of the stagebox never
+replaces a channel that was set since the last request, so no setting is lost. And without a preset, nothing is sent
+until the state of the stagebox was read, again and again if it does not answer: setting one channel while the
+stagebox connects leaves the gain and the 48 V of the others alone.
 
 ## Try it in LV1
 

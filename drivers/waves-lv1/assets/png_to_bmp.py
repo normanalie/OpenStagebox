@@ -3,7 +3,7 @@
 
     python3 png_to_bmp.py sd8_face.png sd8_face.bmp
 
-The PNG is already at display size (1152 pixels wide, 0.75 of the 1536 x 514 coordinate system of
+The S16 picture uses it too. The PNG is already at display size (SD8: 1152 pixels wide, 0.75 of the 1536 x 514 coordinate system of
 devices/sd8/panel.c). The BMP is 24-bit, top-down, without resolution, the layout Windows reads
 with StretchDIBits. Standard library only, and the output is the same on every computer, so that
 the driver build stays reproducible.
