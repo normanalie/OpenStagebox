@@ -7,15 +7,17 @@
 # Entrées du réseau sans tirage (straps des PHY).
 
 # ---- Ethernet : deux PHY RMII, mêmes billes que sur le SD8
+# Entrées de phy0 : retard 1 au lieu de la valeur automatique (5), pour que la lecture à 5 ns ait de la
+# marge aux deux extrêmes des délais (toolchains/xilinx-ise/check_rmii.py).
 NET "fpgaclk" LOC = T8 | IOSTANDARD = LVCMOS33;
 NET "phy0_rclk" LOC = C16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txen" LOC = F16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txd<0>" LOC = F15 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy0_txd<1>" LOC = F14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
-NET "phy0_rxd<0>" LOC = D16 | IOSTANDARD = LVCMOS33;
-NET "phy0_rxd<1>" LOC = C15 | IOSTANDARD = LVCMOS33;
-NET "phy0_dv" LOC = D14 | IOSTANDARD = LVCMOS33;
-NET "phy0_err" LOC = D15 | IOSTANDARD = LVCMOS33;
+NET "phy0_rxd<0>" LOC = D16 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_rxd<1>" LOC = C15 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_dv" LOC = D14 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
+NET "phy0_err" LOC = D15 | IOSTANDARD = LVCMOS33 | IFD_DELAY_VALUE = 1;
 NET "phy1_rclk" LOC = K14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy1_txen" LOC = N16 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
 NET "phy1_txd<0>" LOC = N14 | IOSTANDARD = LVCMOS33 | DRIVE = 6 | SLEW = SLOW;
@@ -53,9 +55,10 @@ NET "pll_clk" TNM_NET = "gpll";
 TIMESPEC "TS_pll" = PERIOD "gpll" 20 ns HIGH 50 %;
 TIMESPEC "TS_c" = FROM "gpll" TO "g16" TIG;
 
-# ---- lignes série du MCU : console (écoute seule)
+# ---- lignes série du MCU : console. R11 (U1RX, entrée flottante du MCU, connecteur de mise au point
+# X5) porte la question de rtl/mcu/gain_watch.v : courant minimal.
 NET "u1tx" LOC = T11 | IOSTANDARD = LVCMOS33;
-NET "u1rx" LOC = R11 | IOSTANDARD = LVCMOS33;
+NET "u1rx" LOC = R11 | IOSTANDARD = LVCMOS33 | DRIVE = 2 | SLEW = SLOW;
 
 # Les domaines 16 MHz (bus du MCU) et 100 MHz (Ethernet) n'échangent que des signaux lents,
 # resynchronisés.

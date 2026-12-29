@@ -12,9 +12,10 @@ uint32_t sg_meter(unsigned ch) { (void)ch; return 0; }
 void sg_preamp_changed(void) { }
 void sg_dna(uint8_t out[8]) { for (int i = 0; i < 8; i++) out[i] = 0; }
 unsigned sg_board_ok(void) { return 1; }
-static void dump(void) { uint32_t w[15]; sg_preamp_msg(w); for (int i = 0; i < 15; i++) printf("%08x%c", w[i], i == 14 ? '\n' : ' '); }
+static void dump(void) { uint32_t w[15]; sg_preamp_msg(w, 0); for (int i = 0; i < 15; i++) printf("%08x%c", w[i], i == 14 ? '\n' : ' '); }
 int main(void)
 {
+    for (unsigned i = 0; i < 16; i++) sg_preamp_set(i, 1, 0);   /* rôle de fw/preamp.c */
     dump();
     sg_preamp_set(0, 19, 1); sg_preamp_set(3, 7, 0); sg_preamp_set(7, 0, 1);
     sg_preamp_set(8, 4, 1); sg_preamp_set(15, 12, 1); sg_preamp_set(16, 5, 1);   /* 16 : hors limites, ignorée */

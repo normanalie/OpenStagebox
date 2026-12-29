@@ -119,7 +119,8 @@ uint32_t sg_audio_offset(const sg_t *s);
  * passerelle, traduit en message auxiliaire de type 1 pour le MCU d'origine. */
 #define SG_NPRE 16
 void sg_preamp_set(unsigned ch, unsigned step, int phantom);   /* pas 0..19, 48 V */
-void sg_preamp_msg(uint32_t w[15]);                            /* message complet de l'état */
+/* Message complet de l'état. `off` : chaque gain décalé d'un pas et 48 V coupé (fw/preamp.c). */
+void sg_preamp_msg(uint32_t w[15], int off);
 unsigned sg_gain_step(unsigned d1);                             /* octet de gain LV1 -> pas */
 
 /* Fournis par la plateforme. */

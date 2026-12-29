@@ -55,9 +55,9 @@ coordinates of `devices/s16/panel.c`); `assets/s16_icon.png` is the same picture
 | Module 1.0.1.0, the one these sources build: a preset without gains no longer resets the S16; gains written in the log | **Software** only |
 | Tunnel between the module and that firmware | [tunnel](../../docs/protocols/soundgrid/s16-tunnel.md) |
 
-**Gains at the first connection.** The firmware of commit 63847fb starts with 0 dB and 48 V off on the 16 inputs and
-sends that to the S16 at once: the gains set before on the S16 are lost, and LV1 shows 0 dB. The module reads the state of
-the firmware, not the earlier settings of the S16.
+**Gains at the first connection.** The module reads the state of the firmware. The firmware of commit 63847fb starts with
+0 dB and 48 V off and sends that to the S16 at once: the earlier gains are lost. The current sources read the settings of
+the S16 first ([how](../../firmware/targets/s16/README.md#gains-and-48-v-at-start-up), **Simulated**); the module needs no change.
 
 The module has no effect on an S16 whose firmware announces another identity, such as STG-1608. The Manager 0.9.2 installs it, but does not program the S16.
 

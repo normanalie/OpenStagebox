@@ -32,6 +32,9 @@
 #define R_DNA_HI      REG(0x68)   /* L : bit 31 lecture terminée, bits 24:0 = bits 56:32 du Device DNA */
 #define R_FMETER      REG(0x6C)   /* E/L : VU-mètre de façade, bit k = sortie Qk du 74HC595 (1 = LED allumée,
                                      Q0 = CLIP ... Q7 = SIG) ; polarité et ordre réglés dans rtl/front_meter.v */
+#define R_PGAIN       REG(0x70)   /* L : réglages tenus par le MCU (rtl/mcu/gain_watch.v) : bit 24 réponse de sa console
+                                     lue, 23:16 trames de gain vues, 15:0 entrées vues ; E : interroger sa console */
+#define R_PGAINV      REG(0x74)   /* E : entrée 0 à 15 ; L : son réglage, bit 7 = 48 V, bits 6:0 = pas */
 #define AUD(n)        REG(0x80 + 4 * (n))  /* bloc audio, rtl/audio/audio.v */
 #define MB_WORD(i)    (*(volatile uint32_t *)(0x80030000u + 4 * (i)))   /* boîte auxiliaire, 16 mots */
 #define JREG(i)       (*(volatile uint32_t *)(0x80030040u + 4 * (i)))   /* registres écrits par JTAG (USER2) */

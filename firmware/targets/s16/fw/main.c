@@ -10,7 +10,8 @@
  *  - audio : le bloc matériel (rtl/audio/audio.v) est reprogrammé à chaque changement de
  *    configuration en cours, de fréquence ou de rôle d'horloge (fw/audio.c) ;
  *  - préamplis : gains et 48 V reçus du contrôleur sont envoyés au MCU d'origine sous forme de
- *    message auxiliaire de type 1 dans la boîte émulée par la gateware ;
+ *    message auxiliaire de type 1 dans la boîte émulée par la gateware ; au démarrage, les réglages
+ *    du S16 sont lus avant tout envoi (fw/preamp.c) ;
  *  - registres JTAG (tools/diagnostics/sd8_poke.py) : JREG(1) commande un préampli sans contrôleur
  *    {séquence[31:24], voie[19:16], valeur[7:0] (bit 7 = 48 V, 6:0 = pas)}, JREG(2) bits 15:0 =
  *    signal de test sur les entrées émises vers le réseau.
@@ -26,6 +27,7 @@
 #include "identity.h"
 #include "led.h"
 #include "mode.h"
+#include "preamp.h"
 #include "sg.h"
 #include "util.h"
 
@@ -70,7 +72,7 @@ static void front_tick(uint32_t ms)
     uint32_t p = ch < SG_NIN ? fmeter_share(&fm_keep[ch], AUD(16 + ch) & 0xffffff, 0) : 0;
     R_FMETER = fmeter_step(&fm, p);
 }
-static uint8_t pre_dirty;                                /* main() le pose : état initial envoyé au démarrage */
+static uint8_t pre_dirty;                                /* posé par les commandes de LV1 ou de JTAG */
 void sg_preamp_changed(void) { pre_dirty = 1; }
 void sg_dna(uint8_t out[8])
 {
@@ -82,12 +84,15 @@ static uint8_t adda_ok;                                  /* horloge des converti
 unsigned sg_board_ok(void) { return adda_ok; }
 
 /* Message de type 1 déposé dans la boîte du MCU dès qu'elle est libre (il la lit toutes les
- * 40 ms environ, lien A présent). */
-static void preamp_send(void)
+ * 40 ms environ, lien A présent). Rien n'est déposé avant que fw/preamp.c ait lu ses réglages. */
+int preamp_box_full(void) { return R_MB_CTL & 1; }
+uint32_t preamp_seen(void) { return R_PGAIN; }
+uint8_t preamp_read(unsigned ch) { R_PGAINV = ch; return (uint8_t)R_PGAINV; }
+void preamp_ask(void) { R_PGAIN = 1; }
+void preamp_send(int off)
 {
     uint32_t w[15];
-    if (!pre_dirty || (R_MB_CTL & 1)) return;
-    sg_preamp_msg(w);
+    sg_preamp_msg(w, off);
     for (unsigned i = 0; i < 15; i++) MB_WORD(i) = w[i];
     R_MB_CTL = 1;
     pre_dirty = 0;
@@ -235,11 +240,11 @@ int main(void)
 {
     uint32_t links = 0, err_ms = 0;
     unsigned sel = 0;
+    int pre_ok = 0;
     struct selector chooser;
     memset(&chooser, 0, sizeof chooser);
 
     sg_set_rate(48000);                                  /* horloge locale dès le départ, même en erreur */
-    pre_dirty = 1;
     con_puts("s16-soundgrid, attente du selecteur\n");
 #ifdef IDENTITY_D
     enter_mode(MODE_S16);
@@ -262,7 +267,9 @@ int main(void)
         }
         if (mode == MODE_WAIT) {
             int m = mode_step(&chooser, R_MCU_CTRL_N & 0xffff, R_MCU_CTRL, ms);
-            if (m != MODE_WAIT) { enter_mode(m); sel = mode_pos(R_MCU_CTRL); err_ms = ms; }
+            /* Présent sur le réseau seulement quand les réglages des préamplis sont connus et en
+             * place : LV1 lit un état juste, et ne peut rien régler avant. */
+            if (m >= MODE_ERR_SEL || (m != MODE_WAIT && pre_ok)) { enter_mode(m); sel = mode_pos(R_MCU_CTRL); err_ms = ms; }
         } else if (mode_pos(R_MCU_CTRL) != sel) {
             /* Le mode reste figé jusqu'au prochain démarrage (LV1 ne relit les propriétés qu'à
              * son démarrage) : une ligne sur la console seulement. */
@@ -284,8 +291,12 @@ int main(void)
         }
         watch_pll();
         if (run_at && (int32_t)(ms - run_at) >= 0) { R_MCU_RUN = 1; run_at = 0; }
-        jtag_preamp();
-        preamp_send();
+        /* bit 28 de 0x0E : cartes d'entrée sorties de reset */
+        pre_ok = preamp_start(ms, (l & 1) && (R_MCU_CTRL >> 28 & 1));
+        if (pre_ok) {
+            jtag_preamp();
+            if (pre_dirty && !preamp_box_full()) preamp_send(0);
+        }
         led_tick(ms, links);
         front_tick(ms);
         status_words(links);

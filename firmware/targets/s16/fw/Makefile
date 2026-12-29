@@ -13,14 +13,14 @@ RATES ?= 2
 FWDEFS ?=
 B ?= ../build/fw
 BIN2HEX := ../../../../tools/firmware/bin2hex.py
-SRC ?= main.c sg.c audio.c servo.c util.c mode.c led.c fmeter.c
+SRC ?= main.c sg.c audio.c servo.c util.c mode.c led.c fmeter.c preamp.c
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 SIZE := $(CROSS)size
 # Size: the program memory is 20 KB. Hence a single compilation unit (-fwhole-program, no LTO in this
-# toolchain), -msave-restore and no jump tables.
+# toolchain), -msave-restore, no jump tables, and no forward propagation (224 bytes less, same meaning).
 CFLAGS := -I. -march=rv32i -mabi=ilp32 -Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
-          -fwhole-program -msave-restore -fno-jump-tables \
+          -fwhole-program -msave-restore -fno-jump-tables -fno-tree-forwprop \
           -Wall -Wextra -Werror -std=c11 -g
 LDFLAGS := -march=rv32i -mabi=ilp32 -nostartfiles -static -Wl,-T,link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(B)/fw.map
 

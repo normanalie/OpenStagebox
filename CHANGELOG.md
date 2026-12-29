@@ -12,6 +12,11 @@ Versions of the three components are independent. Dates are build dates.
 - SD8 firmware announces 1.1.2, so that LV1 and the Manager tell it from 1.1.1. Not tried on hardware yet.
 - Manager 0.9.2: embeds SD8 driver 1.1.2.0 and S16 driver 1.0.1.0, installed, updated and removed separately. It does not
   program the S16. Still embeds SD8 firmware 1.1.2 (build ba6783a).
+- S16 firmware: the gains and 48 V of the S16 are read at start-up instead of being replaced by 0 dB without 48 V, and
+  the S16 joins the network only once they are in place. Seen on one S16 on 2026-12-28 (commit 7f34c34).
+- S16 firmware: the Ethernet clock and the sampling instant of port A no longer depend on the placement; the image of commit
+  7f34c34 received damaged frames. Each build is now checked. No damaged frame in 10 minutes on one S16 on
+  2026-12-28; warm run and sound not checked yet.
 - LV1 driver for the Behringer S16, "S16 Control", with the Behringer S16 front panel picture. Version 1.0.0.0 was
   loaded by LV1 with one S16 on 2026-12-22; 1.0.1.0 was loaded once with one S16 on
   2026-12-28 and read its gains.

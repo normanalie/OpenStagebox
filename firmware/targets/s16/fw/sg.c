@@ -438,10 +438,9 @@ static uint8_t *body_clock_status(sg_t *s, uint8_t *b, uint32_t st)
 
 /* ------------------------------------------------------------------ préamplis */
 
-/* Pas mémorisés moins 1 (la RAM démarre à zéro) : 0 ici = pas 1 = 0 dB ; 48 V coupé. */
-static uint8_t pre_stepm1[SG_NPRE];
+/* Remplis au démarrage par fw/preamp.c, avant toute présence sur le réseau. */
+static uint8_t pre_step[SG_NPRE];
 static uint16_t pre_phantom;
-#define PRE_STEP(i) ((uint8_t)(pre_stepm1[i] + 1u) % 32u)
 
 /* Pas de gain du MCU : n = 0..19 pour -2,5 + 2,5 n dB (relais 10 à 40, +5, -2,5). LV1 code
  * 0 à 59,5 dB en 40 + 2 dB ; au-delà de 45 dB le pas reste à 19. */
@@ -455,7 +454,7 @@ unsigned sg_gain_step(unsigned d1)
 void sg_preamp_set(unsigned ch, unsigned step, int phantom)
 {
     if (ch >= SG_NPRE) return;
-    pre_stepm1[ch] = (uint8_t)((step > 19 ? 19 : step) - 1u);
+    pre_step[ch] = (uint8_t)(step > 19 ? 19 : step);
     if (phantom) pre_phantom |= (uint16_t)(1u << ch); else pre_phantom &= (uint16_t)~(1u << ch);
 }
 
@@ -463,18 +462,19 @@ void sg_preamp_set(unsigned ch, unsigned step, int phantom)
  * type 1, longueur 15, contrôle ; mot 1 = identifiant (sans 'A' ni 'G' en tête, qui changent
  * un état du MCU) ; mots 2 à 14 = un octet par voie, voie 1 en poids faible, bits 6:0 pas de gain,
  * bit 7 48 V. Le MCU remplace tout son état à chaque message : on envoie toujours les 16 voies. */
-void sg_preamp_msg(uint32_t w[15])
+void sg_preamp_msg(uint32_t w[15], int off)
 {
-    uint8_t v[52];
-    memset(v, 0, sizeof v);
-    for (unsigned i = 0; i < SG_NPRE; i++) v[i] = (uint8_t)(PRE_STEP(i) | (pre_phantom >> i & 1) << 7);
+    memset(w, 0, 60);
     w[1] = 0x57534720u;                                   /* "WSG " */
-    uint32_t c = (w[1] ^ w[1] >> 16) & 0xffff;
-    for (unsigned i = 0; i < 13; i++) {
-        w[2 + i] = get32(v + 4 * i);
-        c = (c - (w[2 + i] ^ w[2 + i] >> 16)) & 0xffff;
+    uint32_t c = w[1] ^ w[1] >> 16;                       /* les mots nuls ne comptent pas */
+    for (unsigned i = SG_NPRE; i--;) {
+        unsigned n = pre_step[i];
+        if (off) n = n ? n - 1 : 1; else n |= (pre_phantom >> i & 1u) << 7;
+        uint32_t *p = &w[2 + i / 4];
+        *p = *p << 8 | n;
+        if (!(i & 3)) c -= (*p ^ *p >> 16) & 0xffff;
     }
-    w[0] = 1u | 15u << 8 | (~c & 0xffffu) << 16;
+    w[0] = 1u | 15u << 8 | ~c << 16;
 }
 
 /* Réponse du « micro-contrôleur » de la STG-1608 (passerelle 0x33, trames de 52 octets). Applique les
@@ -488,7 +488,7 @@ static unsigned tunnel_stg(const uint8_t *in, unsigned len, uint8_t *out)
     unsigned cmd = in[1], d0 = in[3] - STG_HW_IN0, d1 = in[5];   /* voie matérielle 8 à 23 -> entrée 0 à 15 */
     if (d0 < SG_NPRE && (cmd == STG_CMD_GAIN || cmd == STG_CMD_PHANTOM)) {
         if (cmd == STG_CMD_GAIN) sg_preamp_set(d0, sg_gain_step(40 + 2 * d1), pre_phantom >> d0 & 1);   /* dB, 0 à 60 */
-        else sg_preamp_set(d0, PRE_STEP(d0), d1 != 0);
+        else sg_preamp_set(d0, pre_step[d0], d1 != 0);
         sg_preamp_changed();
     }
     if (cmd != STG_CMD_CARD_INFO) return 0;
@@ -543,7 +543,7 @@ static unsigned tunnel_s16(const sg_t *s, unsigned sub, const uint8_t *tx, unsig
         return 0;
     }
     memset(d, 0, S16_STATE_LEN);                         /* état : 16 pas de gain, masque 48 V */
-    for (unsigned i = 0; i < SG_NPRE; i++) d[i] = PRE_STEP(i);
+    memcpy(d, pre_step, SG_NPRE);
     put16(d + 16, pre_phantom);
     return S16_STATE_LEN;
 }
